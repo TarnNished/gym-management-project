@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mock.web.MockMultipartFile;
+import com.muro_akhaladze.gym_task.dto.user.PhotoUploadRequest;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -56,7 +56,8 @@ class UserServiceTest {
         when(userRepo.findByUsername("John.Doe")).thenReturn(Optional.of(user));
 
         assertThatThrownBy(() -> userService.updatePassword("John.Doe", "wrong", "newpass123"))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(com.muro_akhaladze.gym_task.exceptions.ApiException.class)
+                .hasMessageContaining("Current password");
 
         userService.updatePassword("John.Doe", "oldpass", "newpass123");
         assertThat(encoder.matches("newpass123", user.getPassword())).isTrue();
@@ -67,10 +68,10 @@ class UserServiceTest {
         User user = userService.newUser("John", "Doe", "x");
         user.setPhotoPath("old.png");
         when(userRepo.findByUsername("John.Doe")).thenReturn(Optional.of(user));
-        MockMultipartFile file = new MockMultipartFile("file", "a.png", "image/png", new byte[]{1});
-        when(fileStorageService.store(file)).thenReturn("new.png");
+        byte[] bytes = {1};
+        when(fileStorageService.store(bytes, "image/png", "a.png")).thenReturn("new.png");
 
-        userService.updatePhoto("John.Doe", file);
+        userService.updatePhoto("John.Doe", new PhotoUploadRequest("a.png", "image/png", java.util.Base64.getEncoder().encodeToString(bytes)));
 
         assertThat(user.getPhotoPath()).isEqualTo("new.png");
         verify(userRepo).save(user);

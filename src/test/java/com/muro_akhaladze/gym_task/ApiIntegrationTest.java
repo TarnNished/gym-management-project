@@ -8,7 +8,6 @@ import org.springframework.test.context.TestConstructor;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -19,6 +18,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -87,6 +87,24 @@ class ApiIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"Ethan.Williams\",\"password\":\"nope\"}"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void httpBasicAuthenticatesAgainstDatabase() throws Exception {
+        mvc.perform(get("/api/v1/trainees/Liam.Anderson").with(httpBasic("Liam.Anderson", "password123")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstName").exists());
+        mvc.perform(get("/api/v1/trainees/Liam.Anderson").with(httpBasic("Liam.Anderson", "wrong")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void swaggerUiIsPublic() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.securitySchemes.basicAuth").exists())
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth").exists());
     }
 
     @Test
@@ -211,16 +229,23 @@ class ApiIntegrationTest {
 
     // ---------- file upload ----------
 
+    private String photoJson(String fileName, String contentType, byte[] bytes) throws Exception {
+        return json.writeValueAsString(Map.of("fileName", fileName, "contentType", contentType,
+                "contentBase64", java.util.Base64.getEncoder().encodeToString(bytes)));
+    }
+
     @Test
     void photoUploadStoresFileAndSavesNameInDatabase() throws Exception {
         String[] trainee = newTrainee();
         byte[] png = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
-        MockMultipartFile file = new MockMultipartFile("file", "me.png", "image/png", png);
 
-        String body = mvc.perform(multipart("/api/v1/users/" + trainee[0] + "/photo").file(file)
-                        .header("Authorization", trainee[1]))
+        String body = mvc.perform(post("/api/v1/users/" + trainee[0] + "/photo")
+                        .header("Authorization", trainee[1])
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(photoJson("me.png", "image/png", png)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.originalFileName").value("me.png"))
+                .andExpect(jsonPath("$.size").value(png.length))
                 .andReturn().getResponse().getContentAsString();
         String stored = json.readTree(body).get("storedFileName").asText();
 
@@ -231,22 +256,29 @@ class ApiIntegrationTest {
         mvc.perform(get("/api/v1/trainees/" + trainee[0]).header("Authorization", trainee[1]))
                 .andExpect(jsonPath("$.photoPath").value(stored));
 
-        // downloadable
+        // downloadable as base64 JSON, only when logged in
         mvc.perform(get("/api/v1/users/" + trainee[0] + "/photo"))
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/users/" + trainee[0] + "/photo").header("Authorization", trainee[1]))
                 .andExpect(status().isOk())
-                .andExpect(content().contentType("image/png"))
-                .andExpect(content().bytes(png));
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.contentType").value("image/png"))
+                .andExpect(jsonPath("$.contentBase64").value(java.util.Base64.getEncoder().encodeToString(png)));
     }
 
     @Test
     void nonImageUploadIsRejected() throws Exception {
         String[] trainee = newTrainee();
-        MockMultipartFile file = new MockMultipartFile("file", "notes.txt", "text/plain", "hi".getBytes());
-        mvc.perform(multipart("/api/v1/users/" + trainee[0] + "/photo").file(file)
-                        .header("Authorization", trainee[1]))
-                .andExpect(status().isUnsupportedMediaType());
+        mvc.perform(post("/api/v1/users/" + trainee[0] + "/photo").header("Authorization", trainee[1])
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(photoJson("notes.txt", "text/plain", "hi".getBytes())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.contentType").exists());
+        mvc.perform(post("/api/v1/users/" + trainee[0] + "/photo").header("Authorization", trainee[1])
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fileName\":\"a.png\",\"contentType\":\"image/png\",\"contentBase64\":\"%%%not-base64\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("INVALID_BASE64"));
     }
 
     // ---------- update / delete (transactions) ----------
@@ -273,6 +305,50 @@ class ApiIntegrationTest {
         String profile = mvc.perform(get("/api/v1/trainers/Henry.Moore").header("Authorization", henry))
                 .andReturn().getResponse().getContentAsString();
         assertThat(profile).doesNotContain(trainee[0]);
+    }
+
+    @Test
+    void trainingCrudById() throws Exception {
+        String[] trainee = newTrainee();
+        String created = mvc.perform(post("/api/v1/trainings")
+                        .header("Authorization", trainee[1])
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"traineeUsername\":\"" + trainee[0] + "\",\"trainerUsername\":\"Henry.Moore\","
+                                + "\"trainingName\":\"Squats\",\"trainingDate\":\"2025-04-01\",\"trainingDuration\":30}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        int id = json.readTree(created).get("id").asInt();
+
+        mvc.perform(get("/api/v1/trainings/" + id).header("Authorization", trainee[1]))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trainingName").value("Squats"));
+
+        mvc.perform(put("/api/v1/trainings/" + id)
+                        .header("Authorization", trainee[1])
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"trainingName\":\"Deadlifts\",\"trainingDate\":\"2025-04-02\",\"trainingDuration\":45}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.trainingName").value("Deadlifts"))
+                .andExpect(jsonPath("$.trainingDuration").value(45));
+
+        mvc.perform(put("/api/v1/trainings/" + id)
+                        .header("Authorization", trainee[1])
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"trainingName\":\"\",\"trainingDuration\":-1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.trainingName").exists())
+                .andExpect(jsonPath("$.fieldErrors.trainingDate").exists());
+
+        // someone who is not part of the training
+        String other = login("Ethan.Williams", "password123");
+        mvc.perform(get("/api/v1/trainings/" + id).header("Authorization", other))
+                .andExpect(status().isForbidden());
+
+        mvc.perform(delete("/api/v1/trainings/" + id).header("Authorization", trainee[1]))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/trainings/" + id).header("Authorization", trainee[1]))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("NOT_FOUND"));
     }
 
     @Test

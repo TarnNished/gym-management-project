@@ -7,7 +7,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestConstructor;
@@ -125,8 +124,10 @@ class EdgeCaseIntegrationTest {
     @Test
     void fileWithFakeImageContentTypeIsRejected() throws Exception {
         String[] t = newTrainee();
-        MockMultipartFile fake = new MockMultipartFile("file", "evil.png", "image/png", "not really a png".getBytes());
-        mvc.perform(multipart("/api/v1/users/" + t[0] + "/photo").file(fake).header("Authorization", t[1]))
+        String fake = json.writeValueAsString(java.util.Map.of("fileName", "evil.png", "contentType", "image/png",
+                "contentBase64", java.util.Base64.getEncoder().encodeToString("not really a png".getBytes())));
+        mvc.perform(post("/api/v1/users/" + t[0] + "/photo").header("Authorization", t[1])
+                        .contentType(MediaType.APPLICATION_JSON).content(fake))
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.error").value("INVALID_FILE_CONTENT"));
     }
@@ -166,7 +167,7 @@ class EdgeCaseIntegrationTest {
         String[] trainer = newTrainer();
         mvc.perform(patch("/api/v1/trainers/" + trainer[0]).header("Authorization", trainer[1])
                         .contentType(MediaType.APPLICATION_JSON).content("{\"isActive\":false}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isNoContent());
         String[] t = newTrainee();
         mvc.perform(addTraining(t[1], t[0], trainer[0], "Nope", 30))
                 .andExpect(status().isConflict());

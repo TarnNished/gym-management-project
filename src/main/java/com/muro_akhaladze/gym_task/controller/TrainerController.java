@@ -13,6 +13,9 @@ import com.muro_akhaladze.gym_task.service.TrainerService;
 import com.muro_akhaladze.gym_task.service.TrainingService;
 import com.muro_akhaladze.gym_task.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import org.springframework.data.web.PagedModel;
+import org.springframework.http.MediaType;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springdoc.core.annotations.ParameterObject;
@@ -26,7 +29,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/v1/trainers")
+@RequestMapping(value = "/api/v1/trainers", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "Trainer Operations", description = "API endpoints for handling trainer-related actions")
 public class TrainerController {
     private final TrainerService trainerService;
@@ -43,7 +46,9 @@ public class TrainerController {
         this.accessGuard = accessGuard;
     }
 
-    @PostMapping
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    @SecurityRequirements
     @Operation(summary = "Register a new trainer (public). Returns the generated username and password.")
     public ResponseEntity<RegistrationResponse> registerTrainer(@Valid @RequestBody TrainerRegistrationRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(trainerService.register(request));
@@ -53,10 +58,10 @@ public class TrainerController {
     @Operation(summary = "List active trainers with server-side pagination and sorting",
             description = "Filter: specialization. Paging: page, size, sort=field,asc or sort=field,desc "
                     + "(fields: firstName, lastName, username, specialization)")
-    public ResponseEntity<Page<TrainerShortInfo>> listTrainers(
+    public ResponseEntity<PagedModel<TrainerShortInfo>> listTrainers(
             @RequestParam(required = false) String specialization,
             @ParameterObject @PageableDefault(size = 10, sort = "lastName", direction = Sort.Direction.ASC) Pageable pageable) {
-        return ResponseEntity.ok(trainerService.listTrainers(specialization, pageable));
+        return ResponseEntity.ok(new PagedModel<>(trainerService.listTrainers(specialization, pageable)));
     }
 
     @GetMapping("/{username}")
@@ -67,7 +72,7 @@ public class TrainerController {
         return ResponseEntity.ok(trainerService.getProfile(username));
     }
 
-    @PutMapping("/{username}")
+    @PutMapping(value = "/{username}", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Update trainer profile")
     public ResponseEntity<TrainerProfileResponse> updateTrainerProfile(@PathVariable String username,
                                                                        @Valid @RequestBody TrainerUpdateRequest request,
@@ -77,6 +82,7 @@ public class TrainerController {
     }
 
     @DeleteMapping("/{username}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(summary = "Delete trainer profile (also deletes its trainings, trainee links and photo)")
     public ResponseEntity<Void> deleteTrainer(@PathVariable String username, Authentication authentication) {
         accessGuard.requireSelf(authentication, username);
@@ -84,25 +90,26 @@ public class TrainerController {
         return ResponseEntity.noContent().build();
     }
 
-    @PatchMapping("/{username}")
-    @Operation(summary = "Activate or deactivate trainer")
+    @PatchMapping(value = "/{username}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Activate or deactivate trainer", description = "Body: {\"isActive\": true|false}. Inactive users can still log in (e.g. to reactivate).")
     public ResponseEntity<Void> toggleActivationTrainer(@PathVariable String username,
                                                         @Valid @RequestBody ActivateUserRequest request,
                                                         Authentication authentication) {
         accessGuard.requireSelf(authentication, username);
         userService.updateUserActivationStatus(username, request.getIsActive());
-        return ResponseEntity.ok().build();
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{username}/trainings")
     @Operation(summary = "Trainer trainings with filters, pagination and sorting",
             description = "Filters: fromDate, toDate (yyyy-MM-dd), traineeName. Paging: page, size, sort=trainingDate,desc")
-    public ResponseEntity<Page<TrainingResponse>> getTrainerTrainings(
+    public ResponseEntity<PagedModel<TrainingResponse>> getTrainerTrainings(
             @PathVariable String username,
             @Valid @ParameterObject @ModelAttribute TrainerTrainingsFilterRequest filter,
             @ParameterObject @PageableDefault(size = 10, sort = "trainingDate", direction = Sort.Direction.DESC) Pageable pageable,
             Authentication authentication) {
         accessGuard.requireSelf(authentication, username);
-        return ResponseEntity.ok(trainingService.getTrainerTrainings(username, filter, pageable));
+        return ResponseEntity.ok(new PagedModel<>(trainingService.getTrainerTrainings(username, filter, pageable)));
     }
 }

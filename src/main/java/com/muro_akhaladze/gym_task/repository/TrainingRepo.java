@@ -16,6 +16,13 @@ import java.time.LocalDate;
 @Repository
 public interface TrainingRepo extends JpaRepository<Training, Integer> {
 
+    // Method-name query: does any training use this training type?
+    boolean existsByTrainingType_TrainingTypeId(int trainingTypeId);
+
+    // Custom JPQL query: trainings where the user is the trainee or the trainer
+    @Query("SELECT t FROM Training t WHERE t.trainee.user.userName = :username OR t.trainer.user.userName = :username")
+    Page<Training> findByParticipant(@Param("username") String username, Pageable pageable);
+
     // Custom JPQL query with optional filters + pagination/sorting
     @Query("""
             SELECT t FROM Training t

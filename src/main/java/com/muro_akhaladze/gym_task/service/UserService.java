@@ -1,18 +1,19 @@
 package com.muro_akhaladze.gym_task.service;
 
+import com.muro_akhaladze.gym_task.dto.user.PhotoResponse;
+import com.muro_akhaladze.gym_task.dto.user.PhotoUploadRequest;
 import com.muro_akhaladze.gym_task.dto.user.PhotoUploadResponse;
 import com.muro_akhaladze.gym_task.entity.User;
 import com.muro_akhaladze.gym_task.exceptions.ApiException;
 import com.muro_akhaladze.gym_task.repository.UserRepo;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.security.SecureRandom;
+import java.util.Base64;
 
 @Service
 @Slf4j
@@ -50,7 +51,7 @@ public class UserService {
 
     public String generateUserName(String firstName, String lastName) {
         if (firstName == null || lastName == null || firstName.isBlank() || lastName.isBlank()) {
-            throw new IllegalArgumentException("First name and last name cannot be empty");
+            throw new ApiException("VALIDATION_FAILURE", "First name and last name cannot be empty", HttpStatus.BAD_REQUEST);
         }
         String base = firstName.trim() + "." + lastName.trim();
         String candidate = base;
@@ -74,6 +75,18 @@ public class UserService {
         return userRepo.count() > 0;
     }
 
+    /** Creates an administrator account (not a trainee or trainer) unless that username exists. */
+    @Transactional
+    public void createAdminIfMissing(String firstName, String lastName, String rawPassword) {
+        if (userRepo.existsByUserName(firstName + "." + lastName)) {
+            return;
+        }
+        User admin = newUser(firstName, lastName, rawPassword);
+        admin.setAdmin(true);
+        userRepo.save(admin);
+        log.info("Created admin user {}", admin.getUsername());
+    }
+
     @Transactional(readOnly = true)
     public User getByUsername(String username) {
         return userRepo.findByUsername(username)
@@ -91,17 +104,26 @@ public class UserService {
     public void updatePassword(String username, String currentPassword, String newPassword) {
         User user = getByUsername(username);
         if (!passwordEncoder.matches(currentPassword, user.getPassword())) {
-            throw new IllegalArgumentException("Invalid current password");
+            throw new ApiException("INVALID_CURRENT_PASSWORD", "Current password is incorrect", HttpStatus.BAD_REQUEST);
         }
         user.setPassword(passwordEncoder.encode(newPassword));
+        user.setTokensRevokedAt(System.currentTimeMillis()); // old JWTs stop working
         log.info("Password changed for {}", username);
+    }
+
+    /** Invalidates every JWT issued to this user so far (used by logout). */
+    @Transactional
+    public void revokeTokens(String username) {
+        getByUsername(username).setTokensRevokedAt(System.currentTimeMillis());
+        log.info("Revoked tokens of {}", username);
     }
 
     /** Stores the uploaded photo on disk and saves its file name in the users table. */
     @Transactional
-    public PhotoUploadResponse updatePhoto(String username, MultipartFile file) {
+    public PhotoUploadResponse updatePhoto(String username, PhotoUploadRequest request) {
         User user = getByUsername(username);
-        String storedName = fileStorageService.store(file);
+        byte[] content = decodeBase64(request.getContentBase64());
+        String storedName = fileStorageService.store(content, request.getContentType(), request.getFileName());
         String oldPhoto = user.getPhotoPath();
         user.setPhotoPath(storedName);
         userRepo.save(user);
@@ -112,19 +134,31 @@ public class UserService {
         return new PhotoUploadResponse(
                 username,
                 storedName,
-                file.getOriginalFilename(),
-                file.getContentType(),
-                file.getSize(),
+                request.getFileName(),
+                request.getContentType(),
+                content.length,
                 "/api/v1/users/" + username + "/photo");
     }
 
     @Transactional(readOnly = true)
-    public Resource loadPhoto(String username) {
+    public PhotoResponse loadPhoto(String username) {
         User user = getByUsername(username);
         if (user.getPhotoPath() == null) {
             throw new ApiException("NOT_FOUND", "User '" + username + "' has no photo", HttpStatus.NOT_FOUND);
         }
-        return fileStorageService.load(user.getPhotoPath());
+        byte[] content = fileStorageService.read(user.getPhotoPath());
+        return new PhotoResponse(username, user.getPhotoPath(), fileStorageService.contentTypeOf(user.getPhotoPath()),
+                content.length, Base64.getEncoder().encodeToString(content));
+    }
+
+    /** Decodes base64, also accepting a "data:image/png;base64," prefix. */
+    private static byte[] decodeBase64(String value) {
+        String data = value.contains(",") && value.startsWith("data:") ? value.substring(value.indexOf(',') + 1) : value;
+        try {
+            return Base64.getDecoder().decode(data.replaceAll("\\s", ""));
+        } catch (IllegalArgumentException e) {
+            throw new ApiException("INVALID_BASE64", "contentBase64 is not valid base64", HttpStatus.BAD_REQUEST);
+        }
     }
 
     @Transactional

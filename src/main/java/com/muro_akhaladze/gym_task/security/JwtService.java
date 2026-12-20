@@ -1,5 +1,6 @@
 package com.muro_akhaladze.gym_task.security;
 
+import com.muro_akhaladze.gym_task.entity.User;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -17,6 +18,9 @@ import java.util.Date;
 @Service
 @Slf4j
 public class JwtService {
+
+    /** Issue time in milliseconds (the standard "iat" claim only has seconds). */
+    private static final String ISSUED_AT_MILLIS = "iat_ms";
 
     private final SecretKey key;
     private final long expirationMs;
@@ -43,6 +47,7 @@ public class JwtService {
         return Jwts.builder()
                 .setSubject(userDetails.getUsername())
                 .setIssuedAt(new Date(now))
+                .claim(ISSUED_AT_MILLIS, now)
                 .setExpiration(new Date(now + expirationMs))
                 .signWith(key)
                 .compact();
@@ -62,10 +67,20 @@ public class JwtService {
             Claims claims = parse(token);
             return claims.getSubject().equals(userDetails.getUsername())
                     && claims.getExpiration().after(new Date())
-                    && userDetails.isEnabled();
+                    && userDetails.isEnabled()
+                    && !isRevoked(claims, userDetails);
         } catch (JwtException | IllegalArgumentException e) {
             return false;
         }
+    }
+
+    /** True if the user logged out or changed the password after this token was issued. */
+    private static boolean isRevoked(Claims claims, UserDetails userDetails) {
+        if (!(userDetails instanceof User user) || user.getTokensRevokedAt() == null) {
+            return false;
+        }
+        Long issuedAt = claims.get(ISSUED_AT_MILLIS, Long.class);
+        return issuedAt == null || issuedAt <= user.getTokensRevokedAt();
     }
 
     private Claims parse(String token) {

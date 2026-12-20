@@ -15,12 +15,11 @@ mvn spring-boot:run
 | What | URL |
 |---|---|
 | Swagger UI (try every endpoint; log in, then paste the token into **Authorize**) | http://localhost:8080/swagger-ui.html |
-| Photo upload demo page (HTML form) | http://localhost:8080/upload.html |
-| H2 console (JDBC URL `jdbc:h2:mem:gym`, user `sa`, no password) | http://localhost:8080/h2-console |
+| H2 console (off by default; start with `H2_CONSOLE_ENABLED=true` for local debugging. JDBC URL `jdbc:h2:mem:gym`, user `sa`) | http://localhost:8080/h2-console |
 
-**Demo login:** every demo user has the password `password123`, for example `Liam.Anderson` (trainee) or `Emma.Davis` (trainer).
+**Demo login:** every demo user has the password `password123`, for example `Liam.Anderson` (trainee) or `Emma.Davis` (trainer). The administrator is `Gym.Admin` (same password): only admins may change training types or read `/actuator/metrics`.
 
-Run the tests (40 tests: HTTP integration, edge cases, repository and unit tests):
+Run the tests (65 tests: HTTP integration, edge cases, repository and unit tests):
 
 ```bash
 mvn test
@@ -71,29 +70,33 @@ src/main/java/com/muro_akhaladze/gym_task
 
 ## Main endpoints
 
-All endpoints are under `/api/v1`. **Public** means no token is needed; everything else needs `Authorization: Bearer <token>`.
+All endpoints are under `/api/v1`. **Public** means no authentication is needed; everything else needs either HTTP Basic (`Authorization: Basic base64(username:password)`, e.g. `curl -u Liam.Anderson:password123`) or `Authorization: Bearer <token>`.
 
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/trainees`, `/trainers` | **Public.** Register; returns the generated username and password |
 | POST | `/auth/login` | **Public.** Returns a JWT |
-| PUT | `/auth/change-password` | |
+| GET | `/auth/me` | The logged-in user (username, name, TRAINEE/TRAINER, roles) |
+| POST | `/auth/logout` | Revokes every JWT issued to the caller so far; answers 200 JSON (401 without valid credentials) |
+| PUT | `/auth/change-password` | Answers `{"message": ...}` |
 | GET | `/trainers?specialization=&page=0&size=10&sort=lastName,asc` | **Pagination and sorting** (`Pageable`). Sort keys: `firstName`, `lastName`, `username`, `specialization` |
 | GET | `/trainees/{username}/trainings?fromDate=&toDate=&trainerName=&trainingTypeName=&page=0&size=10&sort=trainingDate,desc` | Filters + `Pageable`. Sort keys: `trainingDate`, `trainingName`, `trainingDuration`, `trainingType` |
 | GET | `/trainers/{username}/trainings?...` | Same, for a trainer |
 | GET / PUT / DELETE | `/trainees/{username}` | Profile; delete cascades to trainings, links and photo |
 | GET / PUT / DELETE | `/trainers/{username}` | Profile; delete cascades to trainings, links and photo |
-| PATCH | `/trainees/{username}`, `/trainers/{username}` | Activate or deactivate |
+| PATCH | `/trainees/{username}`, `/trainers/{username}` | Activate or deactivate (204). Inactive users can still log in, so they can reactivate |
 | PUT | `/trainees/{username}/trainers` | **Many-to-many:** set the trainee's trainers |
 | GET | `/trainees/{username}/unassigned-trainers` | |
+| GET | `/trainings?page=&size=&sort=` | My trainings (as trainee or trainer), paged |
 | POST | `/trainings` | Add a training (caller must be the trainee or trainer, both active; also links them) |
-| DELETE | `/trainings/{id}` | Only the trainee or trainer of that training |
-| GET | `/training-types` | **Public** |
-| POST | `/users/{username}/photo` | **File upload** (`multipart/form-data`, field `file`). JPEG/PNG/WEBP/GIF only, checked by the file's first bytes, max 5 MB |
-| GET | `/users/{username}/photo` | Download a photo (any logged-in user) |
+| GET / PUT / DELETE | `/trainings/{id}` | Only the trainee or trainer of that training; PUT changes name, date and duration |
+| GET | `/training-types`, `/training-types/{id}` | **Public** |
+| POST / PUT / DELETE | `/training-types`, `/training-types/{id}` | **Admin only** (`ROLE_ADMIN`). Create / rename / delete. Duplicate name or type still in use returns 409 |
+| POST | `/users/{username}/photo` | **Photo upload** as JSON `{"fileName","contentType","contentBase64"}`. JPEG/PNG/WEBP/GIF only, checked by the file's first bytes, max 5 MB. Saved on disk, file name stored in the DB |
+| GET | `/users/{username}/photo` | The photo as JSON with `contentBase64` (any logged-in user) |
 | DELETE | `/users/{username}/photo` | |
 
-A user can only read or change their own profile; anything else returns 403. All errors share one JSON shape: `{"timestamp", "error", "message", "fieldErrors"?}`. After 3 wrong passwords, that username is blocked for 5 minutes from that IP address only.
+A user can only read or change their own profile: an unknown username returns 404, someone else's returns 403. All errors share one JSON shape: `{"timestamp", "status", "error", "message", "path", "fieldErrors"?}`. After 3 wrong passwords (via `/auth/login` or HTTP Basic), that username is blocked for 5 minutes from that IP address only (429).
 
 ### Quick curl tour
 
@@ -107,8 +110,9 @@ TOKEN=$(curl -s -H "Content-Type: application/json" \
 curl -H "Authorization: Bearer $TOKEN" \
   "http://localhost:8080/api/v1/trainers?page=1&size=3&sort=lastName,desc"
 
-# upload a profile photo
-curl -H "Authorization: Bearer $TOKEN" -F "file=@photo.png" \
+# upload a profile photo (base64 in JSON)
+curl -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d "{\"fileName\":\"me.png\",\"contentType\":\"image/png\",\"contentBase64\":\"$(base64 -w0 photo.png)\"}" \
   http://localhost:8080/api/v1/users/Liam.Anderson/photo
 
 # assign trainers (many-to-many)
@@ -132,8 +136,75 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `@Transactional` on data changes | Every create/update/delete in `TraineeService`, `TrainerService`, `TrainingService`, `TrainingTypeService`, `UserService` (reads use `readOnly = true`) |
 | `@GetMapping` / `@PostMapping` / `@PutMapping` / `@DeleteMapping` | `TraineeController`, `TrainerController`, `UserController` |
 | `@PathVariable` | `/{username}` on every profile endpoint |
-| `@RequestParam` | `TrainerController.listTrainers` (`specialization` filter); `UserController.uploadPhoto` (`file`) |
+| `@RequestParam` | `TrainerController.listTrainers` (`specialization` filter) |
 | `@RequestBody` / `@ModelAttribute` | JSON bodies everywhere; `@ModelAttribute` for the trainings filter objects |
 | JSR-303 validation + `@Valid` | `dto/**/*Request` (`@NotBlank`, `@NotNull`, `@Size`, `@Past`, `@Positive`, `@Max`, `@AssertTrue`); every `@RequestBody` and `@ModelAttribute` is `@Valid` |
-| File upload (`MultipartFile`, `multipart/form-data`) | `UserController.uploadPhoto` → `FileStorageService` saves to `uploads/`, file name stored in `users.photo_path`; HTML form in `static/upload.html` |
+| File upload | `UserController.uploadPhoto` → `FileStorageService` saves the file to `uploads/`, and the file name is stored in `users.photo_path`. (Originally `MultipartFile`; for Assignment 1 the photo now travels as base64 inside JSON, because the API must be JSON-only.) |
 | Pagination and sorting (`Pageable`, `Sort`) | All three list endpoints take a `Pageable` (`@PageableDefault`); the services rebuild it with `PageRequest.of(page, size, Sort)` after mapping sort keys to entity paths. Sort keys are checked against an allowed list in both places (unknown keys return 400) |
+
+## Assignment 1: secure, documented REST service
+
+Tests for every point below: `src/test/java/.../AssignmentRequirementsTest.java`.
+
+### 1. REST API (JSON, CRUD)
+
+| Requirement | Where |
+|---|---|
+| `@RestController` for the domain models | `TraineeController`, `TrainerController`, `TrainingController`, `TrainingTypeController` (+ `AuthController`, `UserController`) |
+| CRUD: GET / POST / PUT / DELETE | Trainee and Trainer: `POST /trainees`, `GET/PUT/DELETE /trainees/{username}` (same for trainers). Training: `GET /trainings`, `POST /trainings`, `GET/PUT/DELETE /trainings/{id}`. Training type: `GET/POST /training-types`, `GET/PUT/DELETE /training-types/{id}` |
+| Correct status codes | 201 on create, 200 on read/update, 204 on delete and PATCH |
+| JSON as the only format | Every controller declares `produces = application/json` and JSON bodies declare `consumes = application/json`. Other request types get 415, other `Accept` types get 406, both as JSON. That includes profile photos, which are sent and returned as base64 inside JSON. There is no multipart, binary or HTML endpoint |
+
+Design notes: there is no "list all trainees" endpoint on purpose (one trainee should not see other trainees' personal data). `User` is the shared login record behind a trainee or trainer and is managed through those resources (`/auth/me` shows it).
+
+### 2. Spring Security (`config/SecurityConfig.java`)
+
+| Requirement | How |
+|---|---|
+| Own `SecurityConfig` instead of the defaults | `@Configuration @EnableWebSecurity` with a `SecurityFilterChain` bean. Spring Boot's form login and generated password are gone |
+| Protected vs public endpoints | Public: sign-up (`POST /trainees`, `POST /trainers`, which can't require a login), `POST /auth/login`, `GET /training-types/**`, Swagger UI (`/swagger-ui/**`, `/v3/api-docs/**`). **Everything else** needs a login (`anyRequest().authenticated()`): every PUT, PATCH and DELETE, every other POST, profiles, `/auth/me`. **Role-based:** training-type changes and actuator endpoints other than `/actuator/health` need `ROLE_ADMIN` (user `Gym.Admin`); everyone else has `ROLE_USER` |
+| REST-friendly authentication, no login form | **HTTP Basic** (`http.httpBasic(...)`, the same as `Customizer.withDefaults()` but with JSON 401s) and an optional **JWT** (`POST /auth/login`, then `Authorization: Bearer ...`). `SessionCreationPolicy.STATELESS`, no `formLogin` |
+| Logout | `.logout(...)` at `POST /api/v1/auth/logout` (POST only). The API is stateless, so there is no session to end. Instead `TokenRevokingLogoutHandler` revokes every JWT issued to the caller (password changes do the same), and the response is 200 JSON (401 without valid credentials) instead of the default redirect to a login page |
+| CSRF disabled | `.csrf(AbstractHttpConfigurer::disable)`, the same as `csrf.disable()` |
+| `UserDetailsService` backed by the database | `security/CustomUserDetailsService` loads the user via `UserRepo` (table `users`); `entity/User implements UserDetails`. A `DaoAuthenticationProvider` with this service checks every Basic login and `/auth/login` |
+| `BCryptPasswordEncoder` | `SecurityConfig.passwordEncoder()`. Passwords are hashed on registration, on password change and for the demo data; only the hash is stored |
+| H2 console | Off by default and never public, so the database cannot be reached around the API |
+| Extras | Brute-force lockout for both login methods (`BasicAuthLockoutFilter`, `LoginAttemptService`). Users may only access their own data (`AccessGuard`, training participants). 401/403 are JSON |
+
+### 3. Centralized exception handling
+
+`exceptions/GlobalExceptionHandler` (`@RestControllerAdvice`) turns every exception into one JSON shape (`dto/error/ErrorResponse`), always sent as `application/json` whatever the `Accept` header:
+
+```json
+{"timestamp":"2026-12-20T22:45:50+04:00","status":404,"error":"NOT_FOUND",
+ "message":"Training 99999 not found","path":"/api/v1/trainings/99999"}
+```
+
+| Situation | Status |
+|---|---|
+| Non-existent id or username (training, training type, trainee, trainer, photo) | 404 |
+| Validation errors (`@Valid`), with a message per field in `fieldErrors` | 400 |
+| Malformed JSON, wrong field type (the field is named), bad path or query parameter | 400 |
+| Not logged in / wrong password; someone else's resource | 401 / 403 (written by `SecurityConfig` in the same shape) |
+| Duplicate, resource in use, inactive participant | 409 |
+| Wrong HTTP method / unsupported Content-Type / non-JSON Accept / file too large / too many logins | 405 / 415 / 406 / 413 / 429 |
+| Anything unexpected | 500 with a generic message (details only in the log) |
+
+`exceptions/JsonErrorController` replaces Spring Boot's whitelabel `/error` page, so even errors outside controllers (servlet filters, unknown static paths) are JSON.
+
+### 4. Swagger / OpenAPI
+
+* `springdoc-openapi-starter-webmvc-ui`; UI at **http://localhost:8080/swagger-ui.html** (public).
+* **Authorize** offers `basicAuth` (username and password) and `bearerAuth` (JWT), so every protected endpoint can be tried in the UI. Public endpoints have no padlock (`@SecurityRequirements`).
+* Every controller has a `@Tag` and every method an `@Operation`. Success codes are documented (201/204 via `@ResponseStatus`). `config/OpenApiConfig` adds the error responses each operation can return (400/401/403/404/409) with the `ErrorResponse` schema. Paged endpoints return `PagedModel<T>`, so their items are documented too.
+
+Examples (HTTP Basic):
+
+```bash
+curl -u Liam.Anderson:password123 http://localhost:8080/api/v1/auth/me                  # 200
+curl http://localhost:8080/api/v1/auth/me                                                # 401 JSON
+curl -u Liam.Anderson:password123 http://localhost:8080/api/v1/trainings/99999           # 404 JSON
+curl -u Liam.Anderson:password123 -X POST -H "Content-Type: application/json" \
+     -d '{"name":""}' http://localhost:8080/api/v1/training-types                        # 400 JSON with fieldErrors
+curl -u Liam.Anderson:password123 -X POST http://localhost:8080/api/v1/auth/logout       # 200 JSON
+```

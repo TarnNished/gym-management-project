@@ -1,22 +1,28 @@
 package com.muro_akhaladze.gym_task.controller;
 
 import com.muro_akhaladze.gym_task.dto.auth.ChangePasswordRequest;
+import com.muro_akhaladze.gym_task.dto.auth.CurrentUserResponse;
 import com.muro_akhaladze.gym_task.dto.auth.LoginRequest;
 import com.muro_akhaladze.gym_task.dto.auth.LoginResponse;
+import com.muro_akhaladze.gym_task.dto.common.MessageResponse;
 import com.muro_akhaladze.gym_task.security.AccessGuard;
 import com.muro_akhaladze.gym_task.service.AuthService;
 import com.muro_akhaladze.gym_task.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping("/api/v1/auth")
-@Tag(name = "Authentication", description = "User login and password management")
+@RequestMapping(value = "/api/v1/auth", produces = MediaType.APPLICATION_JSON_VALUE)
+@Tag(name = "Authentication", description = "Login, current user and password management. "
+        + "Every protected endpoint accepts HTTP Basic or 'Authorization: Bearer <token>'. "
+        + "Logout: POST /api/v1/auth/logout (handled by Spring Security).")
 public class AuthController {
 
     private final AuthService authService;
@@ -30,19 +36,30 @@ public class AuthController {
         this.accessGuard = accessGuard;
     }
 
-    @PostMapping("/login")
-    @Operation(summary = "Login", description = "Authenticates the user and returns a JWT token (use it as 'Authorization: Bearer <token>')")
+    @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @SecurityRequirements
+    @Operation(summary = "Login (public)",
+            description = "Checks username/password against the database and returns a JWT. "
+                    + "Use it as 'Authorization: Bearer <token>', or skip this and use HTTP Basic directly. "
+                    + "3 wrong passwords from one IP block that username for 5 minutes (429).")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
         String token = authService.login(request.getUsername(), request.getPassword(), http.getRemoteAddr());
         return ResponseEntity.ok(new LoginResponse(token, "Login successful"));
     }
 
-    @PutMapping("/change-password")
-    @Operation(summary = "Change password", description = "Requires a JWT; you can only change your own password")
-    public ResponseEntity<String> changePassword(@Valid @RequestBody ChangePasswordRequest request,
-                                                 Authentication authentication) {
+    @GetMapping("/me")
+    @Operation(summary = "Who am I? (protected)", description = "Returns the logged-in user's profile summary")
+    public ResponseEntity<CurrentUserResponse> me(Authentication authentication) {
+        return ResponseEntity.ok(authService.currentUser(authentication.getName()));
+    }
+
+    @PutMapping(value = "/change-password", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(summary = "Change password", description = "You can only change your own password. "
+            + "A wrong current password returns 400 INVALID_CURRENT_PASSWORD.")
+    public ResponseEntity<MessageResponse> changePassword(@Valid @RequestBody ChangePasswordRequest request,
+                                                          Authentication authentication) {
         accessGuard.requireSelf(authentication, request.getUsername());
         userService.updatePassword(request.getUsername(), request.getOldPassword(), request.getNewPassword());
-        return ResponseEntity.ok("Password changed successfully");
+        return ResponseEntity.ok(new MessageResponse("Password changed successfully"));
     }
 }

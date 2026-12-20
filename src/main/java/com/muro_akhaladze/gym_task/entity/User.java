@@ -38,6 +38,7 @@ public class User implements UserDetails {
     private String userName;
 
     /** BCrypt hash, never the plain password. */
+    @ToString.Exclude
     @JsonIgnore
     @Column(nullable = false)
     @NotBlank(message = "Password cannot be blank")
@@ -46,6 +47,16 @@ public class User implements UserDetails {
     @Column(nullable = false)
     private boolean isActive = true;
 
+    /** Admins may manage training types and read actuator metrics; everyone else is ROLE_USER only. */
+    @JsonIgnore
+    @Column(nullable = false)
+    private boolean admin = false;
+
+    /** JWTs issued before this moment (epoch millis) are rejected: set on logout and password change. */
+    @JsonIgnore
+    @Column
+    private Long tokensRevokedAt;
+
     /** Stored file name of the uploaded profile photo (inside the upload directory). */
     @Column(length = 255)
     private String photoPath;
@@ -53,7 +64,9 @@ public class User implements UserDetails {
     @Override
     @JsonIgnore
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(new SimpleGrantedAuthority("ROLE_USER"));
+        return admin
+                ? List.of(new SimpleGrantedAuthority("ROLE_USER"), new SimpleGrantedAuthority("ROLE_ADMIN"))
+                : List.of(new SimpleGrantedAuthority("ROLE_USER"));
     }
 
     @Override
@@ -76,8 +89,13 @@ public class User implements UserDetails {
         return true;
     }
 
+    /**
+     * Always true: "isActive" is a gym profile status (inactive trainers are hidden from lists and
+     * cannot get new trainings), not a login ban. Otherwise a user who deactivated their profile
+     * could never log in again to reactivate it via PATCH.
+     */
     @Override
     public boolean isEnabled() {
-        return this.isActive;
+        return true;
     }
 }

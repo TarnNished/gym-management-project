@@ -14,6 +14,9 @@ import java.util.Optional;
 @Repository
 public interface TrainerRepo extends JpaRepository<Trainer, Integer> {
 
+    // Method-name query: is any trainer specialized in this training type?
+    boolean existsBySpecialization_TrainingTypeId(int trainingTypeId);
+
     // Method-name query
     Optional<Trainer> findByUserUserName(String userName);
 
