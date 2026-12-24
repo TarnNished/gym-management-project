@@ -1,6 +1,7 @@
 package com.muro_akhaladze.gym_task.exceptions;
 
 import com.muro_akhaladze.gym_task.dto.error.ErrorResponse;
+import com.muro_akhaladze.gym_task.i18n.Messages;
 import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,6 +20,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class JsonErrorController implements ErrorController {
 
+    private final Messages messages;
+
+    // Constructor injection
+    public JsonErrorController(Messages messages) {
+        this.messages = messages;
+    }
+
     @RequestMapping("/error")
     public ResponseEntity<ErrorResponse> error(HttpServletRequest request) {
         Object code = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE);
@@ -27,7 +35,9 @@ public class JsonErrorController implements ErrorController {
                 ? HttpStatus.valueOf(c) : HttpStatus.NOT_FOUND;
         Object uri = request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI);
         String path = uri != null ? uri.toString() : request.getRequestURI();
-        String message = status.is5xxServerError() ? "Something went wrong. Please contact support." : status.getReasonPhrase();
+        String message = status.is5xxServerError() ? messages.get("error.server")
+                : status == HttpStatus.NOT_FOUND ? messages.get("error.resource.notFound")
+                : messages.get("error.http.generic", status.value());
         return ResponseEntity.status(status)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(new ErrorResponse(status.value(), status.name(), message, path, null));

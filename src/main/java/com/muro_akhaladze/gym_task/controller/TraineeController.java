@@ -8,6 +8,7 @@ import com.muro_akhaladze.gym_task.dto.trainee.UpdateTrainersRequest;
 import com.muro_akhaladze.gym_task.dto.trainer.TrainerShortInfo;
 import com.muro_akhaladze.gym_task.dto.training.TraineeTrainingsFilterRequest;
 import com.muro_akhaladze.gym_task.dto.training.TrainingResponse;
+import com.muro_akhaladze.gym_task.i18n.Messages;
 import com.muro_akhaladze.gym_task.security.AccessGuard;
 import com.muro_akhaladze.gym_task.service.TraineeService;
 import com.muro_akhaladze.gym_task.service.TrainingService;
@@ -39,10 +40,12 @@ public class TraineeController {
     private final UserService userService;
     private final TrainingService trainingService;
     private final AccessGuard accessGuard;
+    private final Messages messages;
 
     // Constructor injection
     public TraineeController(TraineeService traineeService, UserService userService, TrainingService trainingService,
-                             AccessGuard accessGuard) {
+                             AccessGuard accessGuard, Messages messages) {
+        this.messages = messages;
         this.traineeService = traineeService;
         this.userService = userService;
         this.trainingService = trainingService;
@@ -54,7 +57,9 @@ public class TraineeController {
     @SecurityRequirements
     @Operation(summary = "Register a new trainee (public). Returns the generated username and password.")
     public ResponseEntity<RegistrationResponse> registerTrainee(@Valid @RequestBody TraineeRegistrationRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(traineeService.register(request));
+        RegistrationResponse body = traineeService.register(request);
+        body.setMessage(messages.get("status.trainee.registered", body.getUsername()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(body);
     }
 
     @GetMapping("/{username}")

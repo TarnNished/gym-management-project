@@ -83,6 +83,36 @@ public class JwtService {
         return issuedAt == null || issuedAt <= user.getTokensRevokedAt();
     }
 
+    /**
+     * Why a token cannot be used, for the security audit log: "expired", "invalid_signature", "malformed"
+     * or "invalid"; null if it parses. The token itself is never logged.
+     */
+    public String rejectionReason(String token) {
+        try {
+            parse(token);
+            return null;
+        } catch (io.jsonwebtoken.ExpiredJwtException e) {
+            return "expired";
+        } catch (io.jsonwebtoken.security.SecurityException e) {
+            return "invalid_signature";
+        } catch (io.jsonwebtoken.MalformedJwtException e) {
+            return "malformed";
+        } catch (JwtException | IllegalArgumentException e) {
+            return "invalid";
+        }
+    }
+
+    /** The subject of an expired (but genuinely signed) token, so the audit line can name the user. */
+    public String subjectOfExpired(String token) {
+        try {
+            return parse(token).getSubject();
+        } catch (io.jsonwebtoken.ExpiredJwtException e) {
+            return e.getClaims().getSubject();
+        } catch (JwtException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     private Claims parse(String token) {
         return Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token).getBody();
     }

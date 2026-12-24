@@ -1,6 +1,11 @@
 package com.muro_akhaladze.gym_task.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.muro_akhaladze.gym_task.i18n.Messages;
+import com.muro_akhaladze.gym_task.logging.SecurityAudit;
+import com.muro_akhaladze.gym_task.logging.UserMdcFilter;
+import org.springframework.web.servlet.LocaleResolver;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import com.muro_akhaladze.gym_task.security.BasicAuthLockoutFilter;
 import com.muro_akhaladze.gym_task.security.CustomUserDetailsService;
 import com.muro_akhaladze.gym_task.security.JwtAuthFilter;
@@ -66,14 +71,14 @@ public class SecurityConfig {
     // Constructor injection
     public SecurityConfig(CustomUserDetailsService userDetailsService, JwtAuthFilter jwtAuthFilter,
                           LoginAttemptService loginAttemptService, TokenRevokingLogoutHandler logoutHandler,
-                          ObjectMapper objectMapper,
+                          ObjectMapper objectMapper, Messages messages, LocaleResolver localeResolver,
                           @Value("${spring.h2.console.enabled:false}") boolean h2ConsoleEnabled) {
         this.userDetailsService = userDetailsService;
         this.jwtAuthFilter = jwtAuthFilter;
         this.loginAttemptService = loginAttemptService;
         this.logoutHandler = logoutHandler;
         this.objectMapper = objectMapper;
-        this.errorWriter = new SecurityErrorWriter(objectMapper);
+        this.errorWriter = new SecurityErrorWriter(objectMapper, messages, localeResolver);
         this.h2ConsoleEnabled = h2ConsoleEnabled;
     }
 
@@ -122,15 +127,20 @@ public class SecurityConfig {
                             response.setStatus(HttpServletResponse.SC_OK);
                             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                             response.setCharacterEncoding("UTF-8");
-                            objectMapper.writeValue(response.getOutputStream(), new MessageResponse(
-                                    "User " + user + " logged out: all previously issued tokens are revoked"));
+                            objectMapper.writeValue(response.getOutputStream(),
+                                    new MessageResponse(errorWriter.text(request, "status.logout.success", user)));
                         }))
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((request, response, e) -> unauthorized(request, response))
-                        .accessDeniedHandler((request, response, e) ->
-                                errorWriter.write(request, response, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN", "Access denied")))
+                        .accessDeniedHandler((request, response, e) -> {
+                            SecurityAudit.warn("ACCESS_DENIED", "user={} ip={} {} {}",
+                                    request.getUserPrincipal() == null ? "-" : request.getUserPrincipal().getName(),
+                                    request.getRemoteAddr(), request.getMethod(), request.getRequestURI());
+                            errorWriter.write(request, response, HttpServletResponse.SC_FORBIDDEN, "FORBIDDEN", "error.forbidden");
+                        }))
                 .authenticationProvider(daoAuthenticationProvider())
                 .addFilterBefore(new BasicAuthLockoutFilter(loginAttemptService, errorWriter), BasicAuthenticationFilter.class)
+                .addFilterAfter(new UserMdcFilter(), BasicAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
@@ -138,8 +148,30 @@ public class SecurityConfig {
     /** 401 as JSON. No WWW-Authenticate header, so browsers (and Swagger UI) don't pop up a native login dialog. */
     private void unauthorized(jakarta.servlet.http.HttpServletRequest request, HttpServletResponse response)
             throws java.io.IOException {
-        errorWriter.write(request, response, HttpServletResponse.SC_UNAUTHORIZED, "UNAUTHORIZED",
-                "Authentication required: use HTTP Basic (username/password) or a JWT from POST /api/v1/auth/login");
+        String auth = request.getHeader("Authorization");
+        if (auth == null || !auth.regionMatches(true, 0, "Basic ", 0, 6)) {
+            // failed Basic logins are already audited as LOGIN_FAILURE by BasicAuthLockoutFilter
+            SecurityAudit.info("UNAUTHENTICATED", "ip={} {} {}", request.getRemoteAddr(), request.getMethod(), request.getRequestURI());
+        }
+        errorWriter.write(request, response, HttpServletResponse.SC_UNAUTHORIZED, "UNAUTHORIZED", "error.unauthorized");
+    }
+
+    /** Requests the Spring Security firewall refuses (e.g. encoded line breaks or ".." in the path): audited, then 400. */
+    @Bean
+    public org.springframework.security.web.firewall.RequestRejectedHandler requestRejectedHandler() {
+        return (request, response, ex) -> {
+            SecurityAudit.warn("REQUEST_REJECTED", "ip={} method={} reason={}", request.getRemoteAddr(), request.getMethod(),
+                    ex.getClass().getSimpleName());
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST);
+        };
+    }
+
+    /** JwtAuthFilter is a @Component; it must only run inside the security chain, not a second time as a servlet filter. */
+    @Bean
+    public FilterRegistrationBean<JwtAuthFilter> jwtAuthFilterRegistration(JwtAuthFilter filter) {
+        FilterRegistrationBean<JwtAuthFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     /** BCrypt hashing for every stored password. */

@@ -9,6 +9,7 @@ import com.muro_akhaladze.gym_task.entity.Trainee;
 import com.muro_akhaladze.gym_task.entity.Trainer;
 import com.muro_akhaladze.gym_task.entity.User;
 import com.muro_akhaladze.gym_task.exceptions.ApiException;
+import com.muro_akhaladze.gym_task.logging.SecurityAudit;
 import com.muro_akhaladze.gym_task.repository.TraineeRepo;
 import com.muro_akhaladze.gym_task.repository.TrainerRepo;
 import com.muro_akhaladze.gym_task.repository.TrainingRepo;
@@ -51,11 +52,13 @@ public class TraineeService {
         Trainee trainee = new Trainee(user, request.getDateOfBirth(), request.getAddress());
         traineeRepo.save(trainee);
         log.info("Registered trainee {}", user.getUsername());
+        SecurityAudit.info("USER_REGISTERED", "user={} role=TRAINEE", user.getUsername());
         return new RegistrationResponse(user.getUsername(), null);
     }
 
     @Transactional(readOnly = true)
     public TraineeProfileResponse getProfile(String username) {
+        log.debug("Reading trainee profile {}", username);
         return mapper.toProfile(getEntity(username));
     }
 
@@ -84,6 +87,7 @@ public class TraineeService {
             fileStorageService.delete(photo);
         }
         log.info("Deleted trainee {}", username);
+        SecurityAudit.info("USER_DELETED", "user={} role=TRAINEE", username);
     }
 
     /** Replaces the trainee's trainers (many-to-many) with the given list. */
@@ -96,7 +100,7 @@ public class TraineeService {
         if (trainers.size() != wanted.size()) {
             Set<String> found = trainers.stream().map(t -> t.getUser().getUsername()).collect(Collectors.toSet());
             wanted.removeAll(found);
-            throw new ApiException("NOT_FOUND", "Trainers not found: " + wanted, HttpStatus.NOT_FOUND);
+            throw new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.trainers.notFound", String.join(", ", wanted));
         }
 
         trainee.clearTrainers();
@@ -115,6 +119,6 @@ public class TraineeService {
 
     Trainee getEntity(String username) {
         return traineeRepo.findByUserUserName(username)
-                .orElseThrow(() -> new ApiException("NOT_FOUND", "Trainee '" + username + "' not found", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.trainee.notFound", username));
     }
 }

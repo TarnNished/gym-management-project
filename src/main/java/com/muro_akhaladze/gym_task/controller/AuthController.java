@@ -5,6 +5,7 @@ import com.muro_akhaladze.gym_task.dto.auth.CurrentUserResponse;
 import com.muro_akhaladze.gym_task.dto.auth.LoginRequest;
 import com.muro_akhaladze.gym_task.dto.auth.LoginResponse;
 import com.muro_akhaladze.gym_task.dto.common.MessageResponse;
+import com.muro_akhaladze.gym_task.i18n.Messages;
 import com.muro_akhaladze.gym_task.security.AccessGuard;
 import com.muro_akhaladze.gym_task.service.AuthService;
 import com.muro_akhaladze.gym_task.service.UserService;
@@ -28,12 +29,14 @@ public class AuthController {
     private final AuthService authService;
     private final UserService userService;
     private final AccessGuard accessGuard;
+    private final Messages messages;
 
     // Constructor injection
-    public AuthController(AuthService authService, UserService userService, AccessGuard accessGuard) {
+    public AuthController(AuthService authService, UserService userService, AccessGuard accessGuard, Messages messages) {
         this.authService = authService;
         this.userService = userService;
         this.accessGuard = accessGuard;
+        this.messages = messages;
     }
 
     @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -44,7 +47,7 @@ public class AuthController {
                     + "3 wrong passwords from one IP block that username for 5 minutes (429).")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
         String token = authService.login(request.getUsername(), request.getPassword(), http.getRemoteAddr());
-        return ResponseEntity.ok(new LoginResponse(token, "Login successful"));
+        return ResponseEntity.ok(new LoginResponse(token, messages.get("status.login.success")));
     }
 
     @GetMapping("/me")
@@ -60,6 +63,6 @@ public class AuthController {
                                                           Authentication authentication) {
         accessGuard.requireSelf(authentication, request.getUsername());
         userService.updatePassword(request.getUsername(), request.getOldPassword(), request.getNewPassword());
-        return ResponseEntity.ok(new MessageResponse("Password changed successfully"));
+        return ResponseEntity.ok(new MessageResponse(messages.get("status.password.changed")));
     }
 }

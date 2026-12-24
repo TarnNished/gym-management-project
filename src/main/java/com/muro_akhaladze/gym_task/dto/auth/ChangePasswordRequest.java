@@ -10,13 +10,13 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 public class ChangePasswordRequest {
-    @NotBlank(message = "username must not be blank")
+    @NotBlank(message = "{validation.username.required}")
     private String username;
 
-    @NotBlank(message = "password must not be blank")
+    @NotBlank(message = "{validation.oldPassword.required}")
     private String oldPassword;
 
-    @NotBlank(message = "new password must not be blank")
-    @Size(min = 8, max = 64, message = "new password must be 8-64 characters long")
+    @NotBlank(message = "{validation.newPassword.required}")
+    @Size(min = 8, max = 64, message = "{validation.newPassword.size}")
     private String newPassword;
 }

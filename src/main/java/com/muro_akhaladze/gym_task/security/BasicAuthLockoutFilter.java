@@ -4,6 +4,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import com.muro_akhaladze.gym_task.logging.SecurityAudit;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -20,6 +21,8 @@ import java.util.Base64;
  * Runs just before Spring's BasicAuthenticationFilter.
  */
 public class BasicAuthLockoutFilter extends OncePerRequestFilter {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(BasicAuthLockoutFilter.class);
 
     private final LoginAttemptService loginAttemptService;
     private final SecurityErrorWriter errorWriter;
@@ -40,8 +43,9 @@ public class BasicAuthLockoutFilter extends OncePerRequestFilter {
 
         String clientIp = request.getRemoteAddr();
         if (loginAttemptService.isBlocked(username, clientIp)) {
+            SecurityAudit.warn("LOGIN_BLOCKED", "user={} ip={} method=BASIC path={}", username, clientIp, request.getRequestURI());
             errorWriter.write(request, response, HttpStatus.TOO_MANY_REQUESTS.value(), "TOO_MANY_ATTEMPTS",
-                    "Too many failed logins. Try again in 5 minutes.");
+                    "error.auth.tooManyAttempts");
             return;
         }
 
@@ -52,7 +56,11 @@ public class BasicAuthLockoutFilter extends OncePerRequestFilter {
         if (auth != null && auth.isAuthenticated() && username.equals(auth.getName())) {
             loginAttemptService.loginSucceeded(username, clientIp);
         } else if (response.getStatus() == HttpStatus.UNAUTHORIZED.value()) {
-            loginAttemptService.loginFailed(username, clientIp);
+            boolean locked = loginAttemptService.loginFailed(username, clientIp);
+            SecurityAudit.warn("LOGIN_FAILURE", "user={} ip={} method=BASIC path={}", username, clientIp, request.getRequestURI());
+            if (locked) {
+                SecurityAudit.warn("ACCOUNT_LOCKED", "user={} ip={} minutes=5 failedAttempts={}", username, clientIp, LoginAttemptService.MAX_ATTEMPTS);
+            }
         }
     }
 

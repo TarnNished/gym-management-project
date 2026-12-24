@@ -14,4 +14,12 @@ public class PhotoUploadResponse {
     private String contentType;
     private long size;
     private String downloadUrl;
+    /** Localized status message, e.g. "Photo uploaded". */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private String message;
+
+    public PhotoUploadResponse(String username, String storedFileName, String originalFileName, String contentType,
+                               long size, String downloadUrl) {
+        this(username, storedFileName, originalFileName, contentType, size, downloadUrl, null);
+    }
 }

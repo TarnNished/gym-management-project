@@ -23,25 +23,25 @@ public class User implements UserDetails {
     private int userId;
 
     @Column(nullable = false, length = 50)
-    @NotBlank(message = "First name cannot be blank")
-    @Size(max = 50, message = "First name cannot exceed 50 characters")
+    @NotBlank(message = "{validation.firstName.required}")
+    @Size(max = 50, message = "{validation.firstName.size}")
     private String firstName;
 
     @Column(nullable = false, length = 50)
-    @NotBlank(message = "Last name cannot be blank")
-    @Size(max = 50, message = "Last name cannot exceed 50 characters")
+    @NotBlank(message = "{validation.lastName.required}")
+    @Size(max = 50, message = "{validation.lastName.size}")
     private String lastName;
 
     @Column(unique = true, nullable = false, length = 50)
-    @NotBlank(message = "Username cannot be blank")
-    @Size(max = 50, message = "Username cannot exceed 50 characters")
+    @NotBlank(message = "{validation.username.required}")
+    @Size(max = 50, message = "{validation.username.size}")
     private String userName;
 
     /** BCrypt hash, never the plain password. */
     @ToString.Exclude
     @JsonIgnore
     @Column(nullable = false)
-    @NotBlank(message = "Password cannot be blank")
+    @NotBlank(message = "{validation.password.required}")
     private String password;
 
     @Column(nullable = false)

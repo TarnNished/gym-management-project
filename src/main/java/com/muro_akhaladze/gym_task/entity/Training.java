@@ -19,30 +19,30 @@ public class Training {
 
     @ManyToOne
     @JoinColumn(name = "trainee_id", nullable = false)
-    @NotNull(message = "Trainee is required")
+    @NotNull(message = "{validation.trainee.required}")
     private Trainee trainee;
 
     @ManyToOne
     @JoinColumn(name = "trainer_id", nullable = false)
-    @NotNull(message = "Trainer is required")
+    @NotNull(message = "{validation.trainer.required}")
     private Trainer trainer;
 
     @ManyToOne
     @JoinColumn(name = "training_type_id", nullable = false)
-    @NotNull(message = "Training Type is required")
+    @NotNull(message = "{validation.trainingType.required}")
     private TrainingType trainingType;
 
     @Column(nullable = false, length = 50)
-    @NotNull(message = "Training name is required")
-    @Size(max = 50, message = "Training name cannot exceed 50 characters")
+    @NotNull(message = "{validation.trainingName.required}")
+    @Size(max = 50, message = "{validation.trainingName.size}")
     private String trainingName;
 
     @Column(nullable = false)
-    @NotNull(message = "Training date is required")
+    @NotNull(message = "{validation.trainingDate.required}")
     private LocalDate trainingDate;
 
     @Column(nullable = false)
-    @NotNull(message = "Training duration is required")
-    @Min(value = 1, message = "Training duration must be at least 1")
+    @NotNull(message = "{validation.trainingDuration.required}")
+    @Min(value = 1, message = "{validation.trainingDuration.positive}")
     private Long trainingDuration;
 }

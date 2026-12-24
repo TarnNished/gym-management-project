@@ -8,6 +8,7 @@ import com.muro_akhaladze.gym_task.dto.trainer.TrainerShortInfo;
 import com.muro_akhaladze.gym_task.dto.trainer.TrainerUpdateRequest;
 import com.muro_akhaladze.gym_task.dto.training.TrainerTrainingsFilterRequest;
 import com.muro_akhaladze.gym_task.dto.training.TrainingResponse;
+import com.muro_akhaladze.gym_task.i18n.Messages;
 import com.muro_akhaladze.gym_task.security.AccessGuard;
 import com.muro_akhaladze.gym_task.service.TrainerService;
 import com.muro_akhaladze.gym_task.service.TrainingService;
@@ -36,10 +37,12 @@ public class TrainerController {
     private final UserService userService;
     private final TrainingService trainingService;
     private final AccessGuard accessGuard;
+    private final Messages messages;
 
     // Constructor injection
     public TrainerController(TrainerService trainerService, UserService userService, TrainingService trainingService,
-                             AccessGuard accessGuard) {
+                             AccessGuard accessGuard, Messages messages) {
+        this.messages = messages;
         this.trainerService = trainerService;
         this.userService = userService;
         this.trainingService = trainingService;
@@ -51,7 +54,9 @@ public class TrainerController {
     @SecurityRequirements
     @Operation(summary = "Register a new trainer (public). Returns the generated username and password.")
     public ResponseEntity<RegistrationResponse> registerTrainer(@Valid @RequestBody TrainerRegistrationRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(trainerService.register(request));
+        RegistrationResponse body = trainerService.register(request);
+        body.setMessage(messages.get("status.trainer.registered", body.getUsername()));
+        return ResponseEntity.status(HttpStatus.CREATED).body(body);
     }
 
     @GetMapping

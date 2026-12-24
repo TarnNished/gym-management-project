@@ -10,6 +10,6 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 public class ActivateUserRequest {
-    @NotNull
+    @NotNull(message = "{validation.isActive.required}")
     private Boolean isActive;
 }

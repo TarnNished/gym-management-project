@@ -20,10 +20,10 @@ public class AccessGuard {
     /** 404 if the user does not exist, 403 if it is someone else. */
     public void requireSelf(Authentication authentication, String username) {
         if (!userRepo.existsByUserName(username)) {
-            throw new ApiException("NOT_FOUND", "User '" + username + "' not found", HttpStatus.NOT_FOUND);
+            throw new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.user.notFound", username);
         }
         if (authentication == null || !authentication.getName().equals(username)) {
-            throw new ApiException("FORBIDDEN", "You can only access your own profile", HttpStatus.FORBIDDEN);
+            throw new ApiException("FORBIDDEN", HttpStatus.FORBIDDEN, "error.access.ownProfileOnly");
         }
     }
 }

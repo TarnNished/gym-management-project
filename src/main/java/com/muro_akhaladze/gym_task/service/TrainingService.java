@@ -48,7 +48,7 @@ public class TrainingService {
     @Transactional
     public TrainingResponse createTraining(AddTrainingRequest request, String callerUsername) {
         if (!request.getTraineeUsername().equals(callerUsername) && !request.getTrainerUsername().equals(callerUsername)) {
-            throw new ApiException("FORBIDDEN", "You must be the trainee or the trainer of this training", HttpStatus.FORBIDDEN);
+            throw new ApiException("FORBIDDEN", HttpStatus.FORBIDDEN, "error.training.participantOnly");
         }
         return createTraining(request);
     }
@@ -59,7 +59,7 @@ public class TrainingService {
         Trainee trainee = traineeService.getEntity(request.getTraineeUsername());
         Trainer trainer = trainerService.getEntity(request.getTrainerUsername());
         if (!trainee.getUser().isActive() || !trainer.getUser().isActive()) {
-            throw new ApiException("INACTIVE_USER", "Both trainee and trainer must be active", HttpStatus.CONFLICT);
+            throw new ApiException("INACTIVE_USER", HttpStatus.CONFLICT, "error.training.inactiveUser");
         }
 
         Training training = new Training();
@@ -82,12 +82,14 @@ public class TrainingService {
     /** All trainings the caller takes part in (as trainee or trainer), paged and sorted. */
     @Transactional(readOnly = true)
     public Page<TrainingResponse> getMyTrainings(String callerUsername, Pageable pageable) {
+        log.debug("Listing trainings of {}: page={}, size={}", callerUsername, pageable.getPageNumber(), pageable.getPageSize());
         return trainingRepo.findByParticipant(callerUsername, safePageable(pageable)).map(mapper::toResponse);
     }
 
     /** Returns one training; only its trainee or trainer may read it. */
     @Transactional(readOnly = true)
     public TrainingResponse getTraining(int id, String callerUsername) {
+        log.debug("Reading training {} for {}", id, callerUsername);
         return mapper.toResponse(getOwnTraining(id, callerUsername));
     }
 
@@ -112,11 +114,11 @@ public class TrainingService {
     /** Loads a training (404 if missing) and checks the caller takes part in it (403 otherwise). */
     private Training getOwnTraining(int id, String callerUsername) {
         Training training = trainingRepo.findById(id)
-                .orElseThrow(() -> new ApiException("NOT_FOUND", "Training " + id + " not found", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.training.notFound", id));
         boolean isParticipant = training.getTrainee().getUser().getUsername().equals(callerUsername)
                 || training.getTrainer().getUser().getUsername().equals(callerUsername);
         if (!isParticipant) {
-            throw new ApiException("FORBIDDEN", "You must be the trainee or the trainer of this training", HttpStatus.FORBIDDEN);
+            throw new ApiException("FORBIDDEN", HttpStatus.FORBIDDEN, "error.training.participantOnly");
         }
         return training;
     }
@@ -155,8 +157,7 @@ public class TrainingService {
         for (Sort.Order order : pageable.getSort()) {
             String property = SORT_FIELDS.get(order.getProperty());
             if (property == null) {
-                throw new ApiException("INVALID_SORT",
-                        "sort must be one of " + SORT_FIELDS.keySet(), HttpStatus.BAD_REQUEST);
+                throw new ApiException("INVALID_SORT", HttpStatus.BAD_REQUEST, "error.sort.invalid", String.join(", ", SORT_FIELDS.keySet()));
             }
             orders.add(new Sort.Order(order.getDirection(), property));
         }

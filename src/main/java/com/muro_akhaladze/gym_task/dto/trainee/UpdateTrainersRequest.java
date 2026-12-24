@@ -14,7 +14,7 @@ import java.util.List;
 @AllArgsConstructor
 @NoArgsConstructor
 public class UpdateTrainersRequest {
-    @NotNull(message = "Trainer list is required (can be empty)")
-    @Size(max = 20, message = "A trainee can have at most 20 trainers")
-    private List<@NotBlank(message = "Trainer username cannot be blank") String> trainerUsernames;
+    @NotNull(message = "{validation.trainerUsernames.required}")
+    @Size(max = 20, message = "{validation.trainerUsernames.size}")
+    private List<@NotBlank(message = "{validation.trainerUsername.required}") String> trainerUsernames;
 }

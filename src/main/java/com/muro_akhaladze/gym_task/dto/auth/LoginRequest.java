@@ -9,8 +9,8 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 @NoArgsConstructor
 public class LoginRequest {
-    @NotBlank(message = "username must not be blank")
+    @NotBlank(message = "{validation.username.required}")
     private String username;
-    @NotBlank(message = "Password must not be blank")
+    @NotBlank(message = "{validation.password.required}")
     private String password;
 }

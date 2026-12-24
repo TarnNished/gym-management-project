@@ -1,6 +1,7 @@
 package com.muro_akhaladze.gym_task.dto.trainingType;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -11,7 +12,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class TrainingTypeRequest {
-    @NotBlank(message = "Name is required")
-    @Size(max = 50, message = "Name cannot exceed 50 characters")
+    @NotBlank(message = "{validation.name.required}")
+    @Size(max = 50, message = "{validation.name.size}")
+    @Pattern(regexp = "[^\\p{Cc}\\p{Zl}\\p{Zp}]*", message = "{validation.noControlChars}")
     private String name;
 }

@@ -9,6 +9,7 @@ import com.muro_akhaladze.gym_task.entity.Trainer;
 import com.muro_akhaladze.gym_task.entity.TrainingType;
 import com.muro_akhaladze.gym_task.entity.User;
 import com.muro_akhaladze.gym_task.exceptions.ApiException;
+import com.muro_akhaladze.gym_task.logging.SecurityAudit;
 import com.muro_akhaladze.gym_task.repository.TrainerRepo;
 import com.muro_akhaladze.gym_task.repository.TrainingRepo;
 import com.muro_akhaladze.gym_task.repository.TrainingTypeRepo;
@@ -64,11 +65,13 @@ public class TrainerService {
         User user = userRepo.save(userService.newUser(request.getFirstName(), request.getLastName(), rawPassword));
         trainerRepo.save(new Trainer(user, specialization));
         log.info("Registered trainer {}", user.getUsername());
+        SecurityAudit.info("USER_REGISTERED", "user={} role=TRAINER", user.getUsername());
         return new RegistrationResponse(user.getUsername(), null);
     }
 
     @Transactional(readOnly = true)
     public TrainerProfileResponse getProfile(String username) {
+        log.debug("Reading trainer profile {}", username);
         return mapper.toProfile(getEntity(username));
     }
 
@@ -96,6 +99,7 @@ public class TrainerService {
             fileStorageService.delete(photo);
         }
         log.info("Deleted trainer {}", username);
+        SecurityAudit.info("USER_DELETED", "user={} role=TRAINER", username);
     }
 
     /**
@@ -105,12 +109,12 @@ public class TrainerService {
      */
     @Transactional(readOnly = true)
     public Page<TrainerShortInfo> listTrainers(String specialization, Pageable requested) {
+        log.debug("Listing trainers: specialization={}, page={}, size={}", specialization, requested.getPageNumber(), requested.getPageSize());
         List<Sort.Order> orders = new ArrayList<>();
         for (Sort.Order order : requested.getSort()) {
             String property = SORT_FIELDS.get(order.getProperty());
             if (property == null) {
-                throw new ApiException("INVALID_SORT",
-                        "sort must be one of " + SORT_FIELDS.keySet(), HttpStatus.BAD_REQUEST);
+                throw new ApiException("INVALID_SORT", HttpStatus.BAD_REQUEST, "error.sort.invalid", String.join(", ", SORT_FIELDS.keySet()));
             }
             orders.add(new Sort.Order(order.getDirection(), property));
         }
@@ -127,12 +131,11 @@ public class TrainerService {
 
     Trainer getEntity(String username) {
         return trainerRepo.findByUserUserName(username)
-                .orElseThrow(() -> new ApiException("NOT_FOUND", "Trainer '" + username + "' not found", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.trainer.notFound", username));
     }
 
     private TrainingType findTrainingType(String name) {
         return trainingTypeRepo.findByTrainingTypeNameIgnoreCase(name.trim())
-                .orElseThrow(() -> new ApiException("NOT_FOUND",
-                        "Training type '" + name + "' not found (see GET /api/v1/training-types)", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.specialization.notFound", name));
     }
 }

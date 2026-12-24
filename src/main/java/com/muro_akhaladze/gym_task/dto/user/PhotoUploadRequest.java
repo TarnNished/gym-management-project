@@ -13,17 +13,18 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class PhotoUploadRequest {
-    @NotBlank(message = "File name is required")
-    @Size(max = 255, message = "File name cannot exceed 255 characters")
+    @NotBlank(message = "{validation.fileName.required}")
+    @Size(max = 255, message = "{validation.fileName.size}")
     @Schema(example = "me.png")
+    @Pattern(regexp = "[^\\p{Cc}\\p{Zl}\\p{Zp}]*", message = "{validation.noControlChars}")
     private String fileName;
 
-    @NotBlank(message = "Content type is required")
-    @Pattern(regexp = "image/(jpeg|png|webp|gif)", message = "Content type must be image/jpeg, image/png, image/webp or image/gif")
+    @NotBlank(message = "{validation.contentType.required}")
+    @Pattern(regexp = "image/(jpeg|png|webp|gif)", message = "{validation.contentType.pattern}")
     @Schema(example = "image/png")
     private String contentType;
 
-    @NotBlank(message = "contentBase64 is required")
+    @NotBlank(message = "{validation.contentBase64.required}")
     @Schema(description = "The image bytes, base64-encoded (max 5 MB decoded). A 'data:image/png;base64,' prefix is allowed.",
             example = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
     private String contentBase64;

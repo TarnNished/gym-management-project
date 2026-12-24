@@ -128,6 +128,7 @@ class AssignmentRequirementsTest {
     void changePasswordAnswersJson() throws Exception {
         String[] u = newTrainee();
         mvc.perform(put("/api/v1/auth/change-password").with(httpBasic(u[0], u[1]))
+                        .header("Accept-Language", "en")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + u[0] + "\",\"oldPassword\":\"" + u[1] + "\",\"newPassword\":\"newSecret123\"}"))
                 .andExpect(status().isOk())

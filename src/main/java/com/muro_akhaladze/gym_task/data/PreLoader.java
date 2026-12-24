@@ -86,10 +86,9 @@ public class PreLoader implements CommandLineRunner {
 
         userService.createAdminIfMissing("Gym", "Admin", data.demoPassword());
 
-        log.info("Demo data loaded: {} training types, {} trainees, {} trainers, {} trainings. "
-                        + "All demo users have the password '{}' (e.g. login as Liam.Anderson; admin: Gym.Admin)",
-                data.trainingTypes().size(), data.trainees().size(), data.trainers().size(),
-                data.trainings().size(), data.demoPassword());
+        // the demo password is documented in the README; it is never written to the log
+        log.info("Demo data loaded: {} training types, {} trainees, {} trainers, {} trainings, 1 admin (Gym.Admin)",
+                data.trainingTypes().size(), data.trainees().size(), data.trainers().size(), data.trainings().size());
     }
 
     // Shape of data.json

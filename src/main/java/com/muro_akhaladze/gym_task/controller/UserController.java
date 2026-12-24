@@ -3,6 +3,7 @@ package com.muro_akhaladze.gym_task.controller;
 import com.muro_akhaladze.gym_task.dto.user.PhotoResponse;
 import com.muro_akhaladze.gym_task.dto.user.PhotoUploadRequest;
 import com.muro_akhaladze.gym_task.dto.user.PhotoUploadResponse;
+import com.muro_akhaladze.gym_task.i18n.Messages;
 import com.muro_akhaladze.gym_task.security.AccessGuard;
 import com.muro_akhaladze.gym_task.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,9 +22,11 @@ import org.springframework.web.bind.annotation.*;
 public class UserController {
     private final UserService userService;
     private final AccessGuard accessGuard;
+    private final Messages messages;
 
     // Constructor injection
-    public UserController(UserService userService, AccessGuard accessGuard) {
+    public UserController(UserService userService, AccessGuard accessGuard, Messages messages) {
+        this.messages = messages;
         this.userService = userService;
         this.accessGuard = accessGuard;
     }
@@ -36,7 +39,9 @@ public class UserController {
                                                            @Valid @RequestBody PhotoUploadRequest request,
                                                            Authentication authentication) {
         accessGuard.requireSelf(authentication, username);
-        return ResponseEntity.ok(userService.updatePhoto(username, request));
+        PhotoUploadResponse body = userService.updatePhoto(username, request);
+        body.setMessage(messages.get("status.photo.uploaded"));
+        return ResponseEntity.ok(body);
     }
 
     @GetMapping("/{username}/photo")

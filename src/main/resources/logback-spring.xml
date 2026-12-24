@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logging for the Gym Management API (Spring Boot's default provider: Logback, via logback-spring.xml
+  so Spring profiles and properties can be used here).
+
+  Appenders
+    CONSOLE        coloured, human readable
+    FILE           ${LOG_DIR}/gym-management.log           everything at the configured level, rolled daily and at 10 MB
+    ERROR_FILE     ${LOG_DIR}/gym-management-error.log     WARN and ERROR only (separate error log)
+    SECURITY_FILE  ${LOG_DIR}/gym-management-security.log  audit trail of the "SECURITY_AUDIT" logger (logins, denials, logout)
+
+  Every line carries the request's transaction id (X-Transaction-Id) and the logged-in user, taken from the MDC.
+  Never logged: passwords, password hashes, JWTs, Authorization headers, photo contents.
+  Every pattern runs the message through %replace so CR, LF, NEL, U+2028/2029 and ESC become "_":
+  a client value can never start a fake log line or inject terminal escape codes.
+
+  Profiles (logging only cares about "prod" vs. everything else)
+    development    any profile except prod: the default "h2" profile and the "dev" PostgreSQL profile.
+                   Application DEBUG, frameworks INFO, coloured console + files
+    prod           application INFO, frameworks WARN, plain console (no colour codes) + files kept 60 days
+-->
+<configuration scan="false">
+
+    <!-- values come from application.properties (logging.file.path, app.logging.*) -->
+    <springProperty scope="context" name="LOG_DIR" source="logging.file.path" defaultValue="logs"/>
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="gym-management"/>
+    <springProperty scope="context" name="MAX_FILE_SIZE" source="app.logging.max-file-size" defaultValue="10MB"/>
+    <springProperty scope="context" name="MAX_HISTORY" source="app.logging.max-history" defaultValue="30"/>
+    <springProperty scope="context" name="TOTAL_SIZE_CAP" source="app.logging.total-size-cap" defaultValue="1GB"/>
+
+    <conversionRule conversionWord="clr" class="org.springframework.boot.logging.logback.ColorConverter"/>
+
+    <property name="FILE_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%thread] [tx=%X{transactionId:-none}] [user=%X{user:-anonymous}] %logger{40} - %replace(%msg){'[\r\n\u0085\u2028\u2029\u001b]','_'}%n%throwable"/>
+    <property name="PLAIN_CONSOLE_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [tx=%X{transactionId:-none}] [user=%X{user:-anonymous}] %logger{36} - %replace(%msg){'[\r\n\u0085\u2028\u2029\u001b]','_'}%n%throwable"/>
+    <property name="CONSOLE_PATTERN"
+              value="%clr(%d{HH:mm:ss.SSS}){faint} %clr(%-5level) [%X{transactionId:-none}] [%X{user:-anonymous}] %clr(%logger{36}){cyan} - %replace(%msg){'[\r\n\u0085\u2028\u2029\u001b]','_'}%n%throwable"/>
+
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/${APP_NAME}.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <!-- a new file every day and whenever the current one reaches MAX_FILE_SIZE; old ones are gzipped -->
+            <fileNamePattern>${LOG_DIR}/archive/${APP_NAME}.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${FILE_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <appender name="ERROR_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/${APP_NAME}-error.log</file>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>WARN</level>
+        </filter>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/archive/${APP_NAME}-error.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${FILE_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <appender name="SECURITY_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/${APP_NAME}-security.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/archive/${APP_NAME}-security.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${FILE_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- security audit events also go to the main log and console (additivity stays on) -->
+    <logger name="SECURITY_AUDIT" level="INFO">
+        <appender-ref ref="SECURITY_FILE"/>
+    </logger>
+
+    <!-- development logging: every profile except prod (default h2, dev = PostgreSQL) -->
+    <springProfile name="!prod">
+        <!-- console appenders are defined per profile, so neither is ever unused (Logback would warn) -->
+        <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder>
+                <pattern>${CONSOLE_PATTERN}</pattern>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+        <logger name="com.muro_akhaladze.gym_task" level="DEBUG"/>
+        <logger name="org.springframework.security" level="INFO"/>
+        <logger name="org.hibernate.SQL" level="INFO"/>
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="FILE"/>
+            <appender-ref ref="ERROR_FILE"/>
+        </root>
+    </springProfile>
+
+    <springProfile name="prod">
+        <appender name="PLAIN_CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder>
+                <pattern>${PLAIN_CONSOLE_PATTERN}</pattern>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+        <logger name="com.muro_akhaladze.gym_task" level="INFO"/>
+        <logger name="org.springframework" level="WARN"/>
+        <logger name="org.hibernate" level="WARN"/>
+        <root level="WARN">
+            <appender-ref ref="PLAIN_CONSOLE"/>
+            <appender-ref ref="FILE"/>
+            <appender-ref ref="ERROR_FILE"/>
+        </root>
+    </springProfile>
+</configuration>

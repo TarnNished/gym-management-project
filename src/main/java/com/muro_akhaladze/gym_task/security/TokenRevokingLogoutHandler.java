@@ -1,5 +1,6 @@
 package com.muro_akhaladze.gym_task.security;
 
+import com.muro_akhaladze.gym_task.logging.SecurityAudit;
 import com.muro_akhaladze.gym_task.service.UserService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -50,6 +51,9 @@ public class TokenRevokingLogoutHandler implements LogoutHandler {
         if (username != null) {
             userService.revokeTokens(username);
             request.setAttribute(LOGGED_OUT_USER, username);
+            SecurityAudit.info("LOGOUT", "user={} ip={}", username, request.getRemoteAddr());
+        } else {
+            SecurityAudit.warn("LOGOUT_REJECTED", "ip={} reason=no valid credentials", request.getRemoteAddr());
         }
     }
 

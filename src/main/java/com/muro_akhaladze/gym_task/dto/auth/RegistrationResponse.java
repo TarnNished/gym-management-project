@@ -1,14 +1,20 @@
 package com.muro_akhaladze.gym_task.dto.auth;
 
-import lombok.AllArgsConstructor;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-/** Returned once after registration: the generated username and the plain password. */
 @Data
-@AllArgsConstructor
 @NoArgsConstructor
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class RegistrationResponse {
     private String username;
     private String password;
+    /** Localized status message, e.g. "Trainee Liam.Anderson registered". */
+    private String message;
+
+    public RegistrationResponse(String username, String password) {
+        this.username = username;
+        this.password = password;
+    }
 }

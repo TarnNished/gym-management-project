@@ -44,6 +44,7 @@ public class TrainingTypeService {
 
     @Transactional(readOnly = true)
     public TrainingTypeDto getById(int id) {
+        log.debug("Reading training type {}", id);
         return toDto(find(id));
     }
 
@@ -73,8 +74,7 @@ public class TrainingTypeService {
     public void delete(int id) {
         TrainingType type = find(id);
         if (trainerRepo.existsBySpecialization_TrainingTypeId(id) || trainingRepo.existsByTrainingType_TrainingTypeId(id)) {
-            throw new ApiException("TRAINING_TYPE_IN_USE",
-                    "Training type " + id + " is used by trainers or trainings and cannot be deleted", HttpStatus.CONFLICT);
+            throw new ApiException("TRAINING_TYPE_IN_USE", HttpStatus.CONFLICT, "error.trainingType.inUse", id);
         }
         trainingTypeRepo.delete(type);
         log.info("Deleted training type {}", id);
@@ -82,15 +82,14 @@ public class TrainingTypeService {
 
     private TrainingType find(int id) {
         return trainingTypeRepo.findById(id)
-                .orElseThrow(() -> new ApiException("NOT_FOUND", "Training type " + id + " not found", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.trainingType.notFound", id));
     }
 
     private void requireUniqueName(String name, Integer ownId) {
         trainingTypeRepo.findByTrainingTypeNameIgnoreCase(name)
                 .filter(existing -> ownId == null || existing.getTrainingTypeId() != ownId)
                 .ifPresent(existing -> {
-                    throw new ApiException("DUPLICATE_TRAINING_TYPE",
-                            "Training type '" + name + "' already exists", HttpStatus.CONFLICT);
+                    throw new ApiException("DUPLICATE_TRAINING_TYPE", HttpStatus.CONFLICT, "error.trainingType.duplicate", name);
                 });
     }
 

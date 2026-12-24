@@ -1,6 +1,7 @@
 package com.muro_akhaladze.gym_task.dto.training;
 
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -20,10 +21,11 @@ public class TrainerTrainingsFilterRequest {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate toDate;
 
-    @Size(max = 50, message = "Trainee username cannot exceed 50 characters")
+    @Size(max = 50, message = "{validation.traineeName.size}")
+    @Pattern(regexp = "[^\\p{Cc}\\p{Zl}\\p{Zp}]*", message = "{validation.noControlChars}")
     private String traineeName;
 
-    @AssertTrue(message = "fromDate must be on or before toDate")
+    @AssertTrue(message = "{validation.dateRange}")
     public boolean isDateRangeValid() {
         return fromDate == null || toDate == null || !fromDate.isAfter(toDate);
     }

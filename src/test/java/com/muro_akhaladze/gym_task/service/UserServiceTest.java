@@ -57,7 +57,7 @@ class UserServiceTest {
 
         assertThatThrownBy(() -> userService.updatePassword("John.Doe", "wrong", "newpass123"))
                 .isInstanceOf(com.muro_akhaladze.gym_task.exceptions.ApiException.class)
-                .hasMessageContaining("Current password");
+                .hasMessage("error.password.currentIncorrect");
 
         userService.updatePassword("John.Doe", "oldpass", "newpass123");
         assertThat(encoder.matches("newpass123", user.getPassword())).isTrue();

@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class LoginAttemptService {
 
-    private static final int MAX_ATTEMPTS = 3;
+    public static final int MAX_ATTEMPTS = 3;
     private static final long BLOCK_DURATION_MILLIS = 5 * 60 * 1000;
 
     private record Attempt(int count, long lastFailedTime) {}
@@ -29,9 +29,11 @@ public class LoginAttemptService {
         attempts.remove(key(username, clientIp));
     }
 
-    public void loginFailed(String username, String clientIp) {
-        attempts.merge(key(username, clientIp), new Attempt(1, Instant.now().toEpochMilli()),
+    /** Records a failed login; returns true when this failure locks the username for this IP. */
+    public boolean loginFailed(String username, String clientIp) {
+        Attempt now = attempts.merge(key(username, clientIp), new Attempt(1, Instant.now().toEpochMilli()),
                 (old, next) -> new Attempt(old.count() + 1, next.lastFailedTime()));
+        return now.count() == MAX_ATTEMPTS;
     }
 
     public boolean isBlocked(String username, String clientIp) {

@@ -5,6 +5,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import com.muro_akhaladze.gym_task.logging.SecurityAudit;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -37,6 +38,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
         jwt = authHeader.substring(7);
         username = jwtService.extractUsername(jwt);
+        if (username == null) {
+            // expired, forged or malformed: continue unauthenticated -> protected endpoints answer 401 JSON
+            String reason = jwtService.rejectionReason(jwt);
+            SecurityAudit.warn("TOKEN_REJECTED", "user={} ip={} path={} reason={}", jwtService.subjectOfExpired(jwt),
+                    request.getRemoteAddr(), request.getRequestURI(), reason == null ? "invalid" : reason);
+        }
 
         if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
             UserDetails userDetails;
@@ -44,6 +51,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 userDetails = userDetailsService.loadUserByUsername(username);
             } catch (UsernameNotFoundException e) {
                 // token of a deleted user: continue unauthenticated -> protected endpoints answer 401 JSON
+                SecurityAudit.warn("TOKEN_REJECTED", "user={} ip={} path={} reason=user_deleted", username, request.getRemoteAddr(), request.getRequestURI());
                 filterChain.doFilter(request, response);
                 return;
             }
@@ -56,6 +64,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
                 SecurityContextHolder.getContext().setAuthentication(authToken);
+            } else {
+                SecurityAudit.warn("TOKEN_REJECTED", "user={} ip={} path={} reason=revoked", username, request.getRemoteAddr(), request.getRequestURI());
             }
         }
 

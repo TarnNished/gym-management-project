@@ -3,6 +3,7 @@ package com.muro_akhaladze.gym_task.service;
 import com.muro_akhaladze.gym_task.dto.auth.CurrentUserResponse;
 import com.muro_akhaladze.gym_task.entity.User;
 import com.muro_akhaladze.gym_task.exceptions.ApiException;
+import com.muro_akhaladze.gym_task.logging.SecurityAudit;
 import com.muro_akhaladze.gym_task.monitoring.CustomMetrics;
 import com.muro_akhaladze.gym_task.repository.TraineeRepo;
 import com.muro_akhaladze.gym_task.repository.TrainerRepo;
@@ -57,23 +58,25 @@ public class AuthService {
      */
     public String login(String username, String password, String clientIp) {
         if (loginAttemptService.isBlocked(username, clientIp)) {
-            log.warn("User '{}' is temporarily blocked for {} after failed logins", username, clientIp);
-            throw new ApiException("TOO_MANY_ATTEMPTS", "Too many failed logins. Try again in 5 minutes.",
-                    HttpStatus.TOO_MANY_REQUESTS);
+            SecurityAudit.warn("LOGIN_BLOCKED", "user={} ip={} method=JWT", username, clientIp);
+            throw new ApiException("TOO_MANY_ATTEMPTS", HttpStatus.TOO_MANY_REQUESTS, "error.auth.tooManyAttempts");
         }
 
         Authentication auth;
         try {
             auth = authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(username, password));
         } catch (AuthenticationException ex) {
-            loginAttemptService.loginFailed(username, clientIp);
-            log.warn("Login failed for user: {}", username);
-            throw new ApiException("INVALID_CREDENTIALS", "Invalid username or password", HttpStatus.UNAUTHORIZED);
+            boolean locked = loginAttemptService.loginFailed(username, clientIp);
+            SecurityAudit.warn("LOGIN_FAILURE", "user={} ip={} method=JWT reason={}", username, clientIp, ex.getClass().getSimpleName());
+            if (locked) {
+                SecurityAudit.warn("ACCOUNT_LOCKED", "user={} ip={} minutes=5 failedAttempts={}", username, clientIp, LoginAttemptService.MAX_ATTEMPTS);
+            }
+            throw new ApiException("INVALID_CREDENTIALS", HttpStatus.UNAUTHORIZED, "error.auth.invalidCredentials");
         }
 
         loginAttemptService.loginSucceeded(username, clientIp);
         metrics.countLoginSuccess();
-        log.info("Login successful for user: {}", username);
+        SecurityAudit.info("LOGIN_SUCCESS", "user={} ip={} method=JWT", username, clientIp);
         return jwtService.generateToken((UserDetails) auth.getPrincipal());
     }
 
@@ -81,7 +84,7 @@ public class AuthService {
     @Transactional(readOnly = true)
     public CurrentUserResponse currentUser(String username) {
         User user = userRepo.findByUsername(username)
-                .orElseThrow(() -> new ApiException("NOT_FOUND", "User '" + username + "' not found", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.user.notFound", username));
         String profileType = traineeRepo.findByUserUserName(username).isPresent() ? "TRAINEE"
                 : trainerRepo.findByUserUserName(username).isPresent() ? "TRAINER"
                 : user.isAdmin() ? "ADMIN" : "USER";

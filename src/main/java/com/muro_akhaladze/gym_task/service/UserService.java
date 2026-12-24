@@ -5,6 +5,7 @@ import com.muro_akhaladze.gym_task.dto.user.PhotoUploadRequest;
 import com.muro_akhaladze.gym_task.dto.user.PhotoUploadResponse;
 import com.muro_akhaladze.gym_task.entity.User;
 import com.muro_akhaladze.gym_task.exceptions.ApiException;
+import com.muro_akhaladze.gym_task.logging.SecurityAudit;
 import com.muro_akhaladze.gym_task.repository.UserRepo;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -51,7 +52,7 @@ public class UserService {
 
     public String generateUserName(String firstName, String lastName) {
         if (firstName == null || lastName == null || firstName.isBlank() || lastName.isBlank()) {
-            throw new ApiException("VALIDATION_FAILURE", "First name and last name cannot be empty", HttpStatus.BAD_REQUEST);
+            throw new ApiException("VALIDATION_FAILURE", HttpStatus.BAD_REQUEST, "error.user.namesRequired");
         }
         String base = firstName.trim() + "." + lastName.trim();
         String candidate = base;
@@ -84,13 +85,13 @@ public class UserService {
         User admin = newUser(firstName, lastName, rawPassword);
         admin.setAdmin(true);
         userRepo.save(admin);
-        log.info("Created admin user {}", admin.getUsername());
+        SecurityAudit.info("ADMIN_CREATED", "user={}", admin.getUsername());
     }
 
     @Transactional(readOnly = true)
     public User getByUsername(String username) {
         return userRepo.findByUsername(username)
-                .orElseThrow(() -> new ApiException("NOT_FOUND", "User '" + username + "' not found", HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.user.notFound", username));
     }
 
     @Transactional
@@ -98,24 +99,26 @@ public class UserService {
         User user = getByUsername(username);
         user.setActive(isActive);
         log.info("User {} active={}", username, isActive);
+        SecurityAudit.info(isActive ? "USER_ACTIVATED" : "USER_DEACTIVATED", "user={}", username);
     }
 
     @Transactional
     public void updatePassword(String username, String currentPassword, String newPassword) {
         User user = getByUsername(username);
         if (!passwordEncoder.matches(currentPassword, user.getPassword())) {
-            throw new ApiException("INVALID_CURRENT_PASSWORD", "Current password is incorrect", HttpStatus.BAD_REQUEST);
+            SecurityAudit.warn("PASSWORD_CHANGE_FAILURE", "user={} reason=wrong current password", username);
+            throw new ApiException("INVALID_CURRENT_PASSWORD", HttpStatus.BAD_REQUEST, "error.password.currentIncorrect");
         }
         user.setPassword(passwordEncoder.encode(newPassword));
         user.setTokensRevokedAt(System.currentTimeMillis()); // old JWTs stop working
-        log.info("Password changed for {}", username);
+        SecurityAudit.info("PASSWORD_CHANGED", "user={} (previous tokens revoked)", username);
     }
 
     /** Invalidates every JWT issued to this user so far (used by logout). */
     @Transactional
     public void revokeTokens(String username) {
         getByUsername(username).setTokensRevokedAt(System.currentTimeMillis());
-        log.info("Revoked tokens of {}", username);
+        SecurityAudit.info("TOKENS_REVOKED", "user={}", username);
     }
 
     /** Stores the uploaded photo on disk and saves its file name in the users table. */
@@ -142,9 +145,10 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public PhotoResponse loadPhoto(String username) {
+        log.debug("Reading photo of {}", username);
         User user = getByUsername(username);
         if (user.getPhotoPath() == null) {
-            throw new ApiException("NOT_FOUND", "User '" + username + "' has no photo", HttpStatus.NOT_FOUND);
+            throw new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.photo.notFound", username);
         }
         byte[] content = fileStorageService.read(user.getPhotoPath());
         return new PhotoResponse(username, user.getPhotoPath(), fileStorageService.contentTypeOf(user.getPhotoPath()),
@@ -157,7 +161,7 @@ public class UserService {
         try {
             return Base64.getDecoder().decode(data.replaceAll("\\s", ""));
         } catch (IllegalArgumentException e) {
-            throw new ApiException("INVALID_BASE64", "contentBase64 is not valid base64", HttpStatus.BAD_REQUEST);
+            throw new ApiException("INVALID_BASE64", HttpStatus.BAD_REQUEST, "error.photo.invalidBase64");
         }
     }
 
@@ -167,6 +171,7 @@ public class UserService {
         if (user.getPhotoPath() != null) {
             fileStorageService.delete(user.getPhotoPath());
             user.setPhotoPath(null);
+            log.info("Deleted photo of {}", username);
         }
     }
 }

@@ -46,6 +46,8 @@ public class OpenApiConfig {
                                 + "To call protected endpoints click **Authorize** and either "
                                 + "(1) fill in **basicAuth** with a username and password (demo user Liam.Anderson / password123; admin Gym.Admin / password123 for training-type changes), or "
                                 + "(2) log in with POST /api/v1/auth/login, copy the token and paste it into **bearerAuth**.\n\n"
+                                + "**Languages:** messages and errors are in Georgian (ka) by default; send "
+                                + "`Accept-Language: en` (or `?lang=en`) for English.\n\n"
                                 + "All errors share one JSON shape: ErrorResponse."))
                 .components(new Components()
                         .addSecuritySchemes(BASIC, new SecurityScheme()
@@ -100,6 +102,13 @@ public class OpenApiConfig {
                     addIfMissing(responses, "415", "Content-Type is not application/json");
                 }
                 addIfMissing(responses, "406", "Accept header does not allow application/json");
+                op.addParametersItem(new io.swagger.v3.oas.models.parameters.HeaderParameter()
+                        .name("Accept-Language")
+                        .required(false)
+                        .description("Language of messages and errors: ka (Georgian, default), en (English) or de (German). "
+                                + "Alternatively add ?lang=en to the URL.")
+                        .schema(new io.swagger.v3.oas.models.media.StringSchema()
+                                ._enum(java.util.List.of("ka", "en", "de"))._default("ka")));
             }));
         };
     }

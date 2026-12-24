@@ -43,28 +43,26 @@ public class FileStorageService {
     /** Validates and saves the image; returns the generated file name that is stored in the DB. */
     public String store(byte[] content, String contentType, String originalFileName) {
         if (content == null || content.length == 0) {
-            throw new ApiException("EMPTY_FILE", "Uploaded file is empty", HttpStatus.BAD_REQUEST);
+            throw new ApiException("EMPTY_FILE", HttpStatus.BAD_REQUEST, "error.file.empty");
         }
         if (content.length > MAX_BYTES) {
-            throw new ApiException("FILE_TOO_LARGE", "File exceeds the maximum allowed size of 5 MB", HttpStatus.PAYLOAD_TOO_LARGE);
+            throw new ApiException("FILE_TOO_LARGE", HttpStatus.PAYLOAD_TOO_LARGE, "error.file.tooLarge", 5);
         }
         String extension = ALLOWED_TYPES.get(contentType);
         if (extension == null) {
-            throw new ApiException("UNSUPPORTED_FILE_TYPE",
-                    "Only JPEG, PNG, WEBP or GIF images are allowed", HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+            throw new ApiException("UNSUPPORTED_FILE_TYPE", HttpStatus.UNSUPPORTED_MEDIA_TYPE, "error.file.unsupportedType");
         }
         if (!hasImageSignature(content, contentType)) {
-            throw new ApiException("INVALID_FILE_CONTENT",
-                    "File content does not match its type (" + contentType + ")", HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+            throw new ApiException("INVALID_FILE_CONTENT", HttpStatus.UNSUPPORTED_MEDIA_TYPE, "error.file.invalidContent", contentType);
         }
         String storedName = UUID.randomUUID() + extension;
         Path target = uploadDir.resolve(storedName);
         try {
             Files.write(target, content);
         } catch (IOException e) {
-            throw new ApiException("STORAGE_ERROR", "Could not save file", HttpStatus.INTERNAL_SERVER_ERROR);
+            throw ApiException.serverError("STORAGE_ERROR", "error.file.storeFailed", e);
         }
-        log.info("Stored upload '{}' as {}", StringUtils.cleanPath(String.valueOf(originalFileName)), target);
+        log.info("Stored upload '{}' as {}", StringUtils.cleanPath(String.valueOf(originalFileName)), storedName); // no absolute server paths in logs
         return storedName;
     }
 
@@ -87,9 +85,9 @@ public class FileStorageService {
         try {
             return Files.readAllBytes(resolveSafe(storedName));
         } catch (NoSuchFileException e) {
-            throw new ApiException("NOT_FOUND", "File not found", HttpStatus.NOT_FOUND);
+            throw new ApiException("NOT_FOUND", HttpStatus.NOT_FOUND, "error.file.notFound");
         } catch (IOException e) {
-            throw new ApiException("STORAGE_ERROR", "Could not read file", HttpStatus.INTERNAL_SERVER_ERROR);
+            throw ApiException.serverError("STORAGE_ERROR", "error.file.readFailed", e);
         }
     }
 
@@ -112,7 +110,7 @@ public class FileStorageService {
     private Path resolveSafe(String storedName) {
         Path path = uploadDir.resolve(storedName).normalize();
         if (!path.startsWith(uploadDir)) {
-            throw new ApiException("INVALID_PATH", "Invalid file path", HttpStatus.BAD_REQUEST);
+            throw new ApiException("INVALID_PATH", HttpStatus.BAD_REQUEST, "error.file.invalidPath");
         }
         return path;
     }

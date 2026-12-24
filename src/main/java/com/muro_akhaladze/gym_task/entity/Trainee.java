@@ -22,15 +22,15 @@ public class Trainee {
 
     @OneToOne(cascade = CascadeType.REMOVE)
     @JoinColumn(name = "user_id", nullable = false, unique = true)
-    @NotNull(message = "User is required")
+    @NotNull(message = "{validation.user.required}")
     private User user;
 
     @Column(nullable = false)
-    @Past(message = "Date of birth must be in the past")
+    @Past(message = "{validation.dateOfBirth.past}")
     private LocalDate dateOfBirth;
 
     @Column(nullable = false, length = 50)
-    @Size(max = 50, message = "Address cannot exceed 50 characters")
+    @Size(max = 50, message = "{validation.address.size}")
     private String address;
 
     /** Owning side of the Trainee <-> Trainer many-to-many relationship. */

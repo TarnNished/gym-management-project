@@ -19,7 +19,7 @@ mvn spring-boot:run
 
 **Demo login:** every demo user has the password `password123`, for example `Liam.Anderson` (trainee) or `Emma.Davis` (trainer). The administrator is `Gym.Admin` (same password): only admins may change training types or read `/actuator/metrics`.
 
-Run the tests (65 tests: HTTP integration, edge cases, repository and unit tests):
+Run the tests (82 tests: HTTP integration, edge cases, repository and unit tests):
 
 ```bash
 mvn test
@@ -208,3 +208,92 @@ curl -u Liam.Anderson:password123 -X POST -H "Content-Type: application/json" \
      -d '{"name":""}' http://localhost:8080/api/v1/training-types                        # 400 JSON with fieldErrors
 curl -u Liam.Anderson:password123 -X POST http://localhost:8080/api/v1/auth/logout       # 200 JSON
 ```
+
+## Assignment 2: logging and localization (i18n)
+
+Tests: `LoggingTest` (log files, safe content, no forged lines, token rejections) and `LocalizationTest` (Georgian, English, German, fallback, every constraint has a key).
+
+### Logging
+
+Spring Boot's built-in logging (Logback), configured in `src/main/resources/logback-spring.xml`. The `-spring` name lets the file use Spring profiles and properties from `application.properties`.
+
+| Appender | File | What | Rolling |
+|---|---|---|---|
+| `CONSOLE` / `PLAIN_CONSOLE` | stdout | everything at the profile's level (coloured in development, plain in prod) | - |
+| `FILE` | `logs/gym-management.log` | everything at the profile's level | daily and at 10 MB, gzipped to `logs/archive/`, 30 days, 1 GB cap |
+| `ERROR_FILE` | `logs/gym-management-error.log` | **WARN and ERROR only** (separate error log): server errors with stack traces, security warnings | same |
+| `SECURITY_FILE` | `logs/gym-management-security.log` | audit trail of the `SECURITY_AUDIT` logger | same |
+
+Pattern: `2026-12-24 14:37:23.425 WARN [thread] [tx=<transaction id>] [user=<username>] logger - message`.
+- The transaction id comes from the `X-Transaction-Id` request header (or a new UUID) and is echoed in the response.
+- The username is set right after authentication, inside the security chain.
+- Both travel through the MDC (`logging/RequestLoggingFilter`, `logging/UserMdcFilter`), so they also appear on lines written for requests rejected with 401/403/405/429.
+
+Settings in `application.properties`:
+- `logging.file.path` (env `LOG_PATH`)
+- `app.logging.max-file-size`, `app.logging.max-history`, `app.logging.total-size-cap`
+- `logging.level.*` overrides still work, e.g. `--logging.level.org.springframework.web=DEBUG`
+- The file names come from `spring.application.name` and the patterns live in the XML, so `logging.file.name` and `logging.pattern.*` are not used.
+
+**Profiles.** Logging distinguishes `prod` from everything else.
+
+| Profile | Application level | Frameworks | Notes |
+|---|---|---|---|
+| development: any profile except `prod` (the default `h2`, and `dev` = PostgreSQL) | DEBUG | INFO | coloured console; read operations log at DEBUG too |
+| `prod` (`application-prod.properties`) | INFO | WARN | plain console, logs in `LOG_PATH` (default `/var/log/gym-management`, i.e. `C:\var\log\...` on Windows), 60 days, 5 GB, no demo data |
+
+```bash
+java -jar target/gym-management-1.0-SNAPSHOT.jar --spring.profiles.active=dev,prod                          # PostgreSQL + prod logging
+java -jar target/gym-management-1.0-SNAPSHOT.jar --spring.profiles.active=h2,prod --app.seed.enabled=true   # quick prod-logging demo with demo users
+```
+
+**What is logged**
+
+* **Requests:** one line per `/api` request with method, path, status and duration, written by a servlet filter. Rejected requests (401, 403, 405, 429) get one too.
+* **CRUD:** create, update and delete of trainees, trainers, trainings, training types and photos at INFO; reads at DEBUG.
+* **Security** (`logging/SecurityAudit`, own file):
+  - logins and lockouts (JWT and HTTP Basic): `LOGIN_SUCCESS`, `LOGIN_FAILURE`, `ACCOUNT_LOCKED` (when the lock starts), `LOGIN_BLOCKED`
+  - rejected requests: `UNAUTHENTICATED`, `ACCESS_DENIED`, `TOKEN_REJECTED` (reason `expired`, `invalid_signature`, `malformed`, `revoked` or `user_deleted`), `REQUEST_REJECTED` (firewall)
+  - logout and passwords: `LOGOUT`, `LOGOUT_REJECTED`, `TOKENS_REVOKED`, `PASSWORD_CHANGED`, `PASSWORD_CHANGE_FAILURE`
+  - account lifecycle: `USER_REGISTERED`, `USER_DELETED`, `USER_ACTIVATED`, `USER_DEACTIVATED`, `ADMIN_CREATED`
+  - each line carries the user and IP, and the path where it applies
+* **Exceptions** (`GlobalExceptionHandler`):
+  - client mistakes (4xx) at INFO with status, error code, path and message key or field names
+  - server errors (5xx, including storage failures) at ERROR with the stack trace of the original cause, so they land in the error log
+
+**Kept out of the logs:**
+- passwords, BCrypt hashes, JWTs, `Authorization` headers
+- request bodies, rejected field values, photo contents; regular entries name stored files only, not absolute server paths
+
+**Log forging is blocked twice:**
+- Every pattern runs the message through `%replace`, so CR, LF, NEL, U+2028/2029 and ESC become `_`.
+- Names, addresses, training and file names that contain control characters (any Unicode control character, line or paragraph separator) are rejected by validation.
+
+`LoggingTest` checks all of this. On a Windows console, run `chcp 65001` to see Georgian text correctly; the files are always UTF-8.
+
+### Localization (i18n)
+
+| Piece | Where |
+|---|---|
+| `MessageSource` | Spring Boot's, `spring.messages.basename=messages`, UTF-8, `fallback-to-system-locale=false` |
+| Georgian (**primary**, `ka`) | `messages_ka.properties`. The default when the client asks for nothing |
+| Fallback | `messages.properties`: the same Georgian entries, used for unsupported languages and for any key a language file lacks |
+| English (`en`) | `messages_en.properties` |
+| German (`de`) | `messages_de.properties` |
+| Locale resolution | `i18n/ApiLocaleResolver` (stateless, `app.i18n.supported-locales=ka,en,de`): `?lang=en`, then `Accept-Language` (q-values honoured), else Georgian. That includes unsupported languages and malformed headers; the JVM's own locale is never used. Every response states its language in `Content-Language` |
+| Validation messages | DTO and entity annotations use keys (`@NotBlank(message = "{validation.firstName.required}")`), resolved by a `LocalValidatorFactoryBean` wired to the `MessageSource` (`config/I18nConfig`). The standard `jakarta.validation.constraints.*.message` defaults are localized too, so Hibernate's built-in English never leaks |
+| Error responses | Services throw `ApiException(code, status, messageKey, args)`. `GlobalExceptionHandler`, the security filters (401/403/429) and the `/error` page translate the key. The machine-readable `error` code is the same in every language |
+| Status messages | login, logout, password change, trainee/trainer registration, photo upload (`status.*` keys) |
+
+All four bundles have the same 114 keys, and `messages.properties` equals `messages_ka.properties`. A test checks both, and it also fails if any constraint annotation uses literal text instead of a key.
+
+```bash
+curl -u Liam.Anderson:password123 http://localhost:8080/api/v1/trainings/99999
+# {"status":404,"error":"NOT_FOUND","message":"ვარჯიში 99999 ვერ მოიძებნა",...}      Content-Language: ka
+curl -u Liam.Anderson:password123 -H "Accept-Language: en" http://localhost:8080/api/v1/trainings/99999
+# {"status":404,"error":"NOT_FOUND","message":"Training 99999 not found",...}
+curl -u Liam.Anderson:password123 "http://localhost:8080/api/v1/trainings/99999?lang=de"
+# {"status":404,"error":"NOT_FOUND","message":"Training 99999 wurde nicht gefunden",...}
+```
+
+In Swagger UI every operation has an **Accept-Language** selector (ka / en / de). Data such as the seeded training-type names ("Cardio Training") is stored as entered and is not translated. Only messages are.

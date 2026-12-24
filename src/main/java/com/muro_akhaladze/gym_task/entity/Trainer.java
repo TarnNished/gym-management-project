@@ -19,12 +19,12 @@ public class Trainer {
 
     @OneToOne(cascade = CascadeType.REMOVE)
     @JoinColumn(name = "user_id", nullable = false, unique = true)
-    @NotNull(message = "User is required")
+    @NotNull(message = "{validation.user.required}")
     private User user;
 
     @ManyToOne
     @JoinColumn(name = "training_type_id", nullable = false)
-    @NotNull(message = "Specialization is required")
+    @NotNull(message = "{validation.specialization.required}")
     private TrainingType specialization;
 
     /** Inverse side of the Trainee <-> Trainer many-to-many relationship. */
